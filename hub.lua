@@ -55,19 +55,6 @@ local function doFling()
         math.random(-Cfg.Power, Cfg.Power)
     )
 
-    if Cfg.FlingPart and tgt.Character then
-        for _, p in ipairs(tgt.Character:GetDescendants()) do
-            if p:IsA("BasePart") and p ~= tRoot then
-                p.AssemblyLinearVelocity = dir
-                p.AssemblyAngularVelocity = Vector3.new(
-                    math.random(-Cfg.Power,Cfg.Power),
-                    math.random(-Cfg.Power,Cfg.Power),
-                    math.random(-Cfg.Power,Cfg.Power)
-                )
-            end
-        end
-    end
-
     task.delay(0.07, function()
         if lRoot and lRoot.Parent then
             lRoot.CFrame = saved
@@ -82,6 +69,106 @@ end
 
 local function stopFling()
     if FlingConn then FlingConn:Disconnect(); FlingConn = nil end
+end
+
+-- ============================================================
+-- TORNADO ENGINE (Fling Part)
+-- semua part unanchored muter nempel di sekitar karakter kita
+-- ============================================================
+local TornadoConn  = nil
+local TornadoAdded = nil
+local TornadoParts = {}   -- [part] = {a, r, h, cc}
+local lastScan     = 0
+
+local function isCharacterPart(p)
+    for _, pl in ipairs(Players:GetPlayers()) do
+        local c = pl.Character
+        if c and p:IsDescendantOf(c) then return true end
+    end
+    return false
+end
+
+local function addTornadoPart(p)
+    if TornadoParts[p] then return end
+    if not p:IsA("BasePart") or p.Anchored then return end
+    if p.Name == "Terrain" or isCharacterPart(p) then return end
+    TornadoParts[p] = {
+        a  = math.random() * math.pi * 2,
+        r  = math.random(4, 14),
+        h  = math.random(-3, 30),
+        cc = p.CanCollide,
+    }
+    p.CanCollide = false
+end
+
+local function scanParts()
+    for _, p in ipairs(workspace:GetDescendants()) do
+        addTornadoPart(p)
+    end
+end
+
+local function boostSimRadius()
+    pcall(function() sethiddenproperty(LP, "SimulationRadius", math.huge) end)
+    pcall(function() sethiddenproperty(LP, "MaximumSimulationRadius", math.huge) end)
+    pcall(function() LP.SimulationRadius = math.huge end)
+    pcall(function() LP.MaximumSimulationRadius = math.huge end)
+end
+
+local function startTornado()
+    if TornadoConn then return end
+    scanParts()
+    boostSimRadius()
+
+    TornadoAdded = workspace.DescendantAdded:Connect(function(p)
+        task.defer(addTornadoPart, p)
+    end)
+
+    TornadoConn = RunService.Heartbeat:Connect(function()
+        local root = getRoot(LP)
+        if not root then return end
+
+        -- rescan tiap 3 detik + refresh sim radius
+        if tick() - lastScan > 3 then
+            lastScan = tick()
+            scanParts()
+            boostSimRadius()
+        end
+
+        local center = root.Position
+        local speed  = 2 + (Cfg.Power / 100)      -- power = kecepatan putar
+        local now    = tick() * speed
+
+        for p, d in pairs(TornadoParts) do
+            if p.Parent and not p.Anchored then
+                local ang    = d.a + now
+                local radius = d.r + (d.h * 0.35)   -- makin tinggi makin lebar (bentuk corong)
+                local goal   = center + Vector3.new(
+                    math.cos(ang) * radius,
+                    d.h,
+                    math.sin(ang) * radius
+                )
+                local vel = (goal - p.Position) * 12
+                if vel.Magnitude > 300 then vel = vel.Unit * 300 end
+                p.AssemblyLinearVelocity  = vel
+                p.AssemblyAngularVelocity = Vector3.new(0, speed * 4, 0)
+            else
+                TornadoParts[p] = nil
+            end
+        end
+    end)
+end
+
+local function stopTornado()
+    if TornadoConn  then TornadoConn:Disconnect();  TornadoConn  = nil end
+    if TornadoAdded then TornadoAdded:Disconnect(); TornadoAdded = nil end
+    for p, d in pairs(TornadoParts) do
+        if p and p.Parent then
+            p.CanCollide = d.cc
+            p.AssemblyLinearVelocity = Vector3.zero
+            p.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+    TornadoParts = {}
 end
 
 -- ============================================================
@@ -592,8 +679,9 @@ local s3 = section("Options", 3)
 
 lbl(s3, "OPTIONS", 10, TXTDIM, Enum.Font.GothamBold, Enum.TextXAlignment.Left, 1)
 
-pillToggle(s3, "Fling Part Juga", false, 2, function(v)
+pillToggle(s3, "Fling Part (Tornado)", false, 2, function(v)
     Cfg.FlingPart = v
+    if v then startTornado() else stopTornado() end
 end)
 
 -- ============================================================
