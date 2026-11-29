@@ -172,6 +172,60 @@ local function stopTornado()
 end
 
 -- ============================================================
+-- TORNADO PLAYER (semua player muter ngelilingin kita)
+-- NOTE: karakter player lain dikontrol client mereka sendiri,
+-- jadi efek ini kelihatan di layar KAMU aja (lokal).
+-- ============================================================
+local PTornadoConn = nil
+local PTornadoData = {}   -- [player] = {a, r, h}
+
+local function startPlayerTornado()
+    if PTornadoConn then return end
+    PTornadoConn = RunService.RenderStepped:Connect(function()
+        local root = getRoot(LP)
+        if not root then return end
+
+        local center = root.Position
+        local speed  = 2 + (Cfg.Power / 100)
+        local now    = tick() * speed
+
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= LP then
+                local r2 = getRoot(pl)
+                if r2 then
+                    local d = PTornadoData[pl]
+                    if not d then
+                        d = {
+                            a = math.random() * math.pi * 2,
+                            r = math.random(6, 12),
+                            h = math.random(2, 18),
+                        }
+                        PTornadoData[pl] = d
+                    end
+
+                    local ang    = d.a + now
+                    local radius = d.r + (d.h * 0.3)
+                    local pos    = center + Vector3.new(
+                        math.cos(ang) * radius,
+                        d.h,
+                        math.sin(ang) * radius
+                    )
+
+                    r2.CFrame = CFrame.new(pos) * CFrame.Angles(now * 2, now, 0)
+                    r2.AssemblyLinearVelocity  = Vector3.zero
+                    r2.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+        end
+    end)
+end
+
+local function stopPlayerTornado()
+    if PTornadoConn then PTornadoConn:Disconnect(); PTornadoConn = nil end
+    PTornadoData = {}
+end
+
+-- ============================================================
 -- GUI PARENT
 -- ============================================================
 local gui
@@ -684,6 +738,10 @@ pillToggle(s3, "Fling Part (Tornado)", false, 2, function(v)
     if v then startTornado() else stopTornado() end
 end)
 
+pillToggle(s3, "Tornado Player (lokal)", false, 3, function(v)
+    if v then startPlayerTornado() else stopPlayerTornado() end
+end)
+
 -- ============================================================
 -- SECTION 4 — PLAYER LIST
 -- ============================================================
@@ -728,6 +786,96 @@ selLbl.TextXAlignment   = Enum.TextXAlignment.Left
 selLbl.LayoutOrder      = 4
 selLbl.Parent           = s4
 
+-- ============================================================
+-- SPECTATE (nonton dari pandangan player lain)
+-- ============================================================
+local spectating = nil      -- Player yang lagi ditonton
+local specConns  = {}
+
+local specLbl = Instance.new("TextLabel")
+specLbl.Size            = UDim2.new(1,0,0,18)
+specLbl.BackgroundTransparency = 1
+specLbl.Text            = "Nonton: tidak ada"
+specLbl.TextColor3      = TXTDIM
+specLbl.Font            = Enum.Font.Gotham
+specLbl.TextSize        = 11
+specLbl.TextXAlignment  = Enum.TextXAlignment.Left
+specLbl.LayoutOrder     = 5
+specLbl.Parent          = s4
+
+local stopSpecBtn = Instance.new("TextButton")
+stopSpecBtn.Size            = UDim2.new(1,0,0,26)
+stopSpecBtn.BackgroundColor3= Color3.fromRGB(60,28,40)
+stopSpecBtn.Text            = "STOP NONTON"
+stopSpecBtn.TextColor3      = WHITE
+stopSpecBtn.Font            = Enum.Font.GothamBold
+stopSpecBtn.TextSize        = 11
+stopSpecBtn.AutoButtonColor = false
+stopSpecBtn.LayoutOrder     = 6
+stopSpecBtn.Parent          = s4
+corner(stopSpecBtn, 6)
+
+local function clearSpecConns()
+    for _, c in ipairs(specConns) do c:Disconnect() end
+    specConns = {}
+end
+
+local function stopSpectate()
+    spectating = nil
+    clearSpecConns()
+    local cam = workspace.CurrentCamera
+    local hum = LP.Character and LP.Character:FindFirstChildOfClass("Humanoid")
+    if cam and hum then cam.CameraSubject = hum end
+    specLbl.Text = "Nonton: tidak ada"
+    specLbl.TextColor3 = TXTDIM
+end
+
+local function applySpectateSubject(p)
+    local cam = workspace.CurrentCamera
+    local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+    if cam and hum then cam.CameraSubject = hum end
+end
+
+local function startSpectate(p)
+    clearSpecConns()
+    spectating = p
+    specLbl.Text = "Nonton: " .. p.Name
+    specLbl.TextColor3 = GREEN
+    applySpectateSubject(p)
+
+    -- kalau target respawn, kamera ikut lagi
+    table.insert(specConns, p.CharacterAdded:Connect(function()
+        task.wait(0.4)
+        if spectating == p then applySpectateSubject(p) end
+    end))
+
+    -- kalau kamera dibalikin sendiri oleh game, paksa lagi
+    table.insert(specConns, RunService.RenderStepped:Connect(function()
+        if spectating ~= p then return end
+        local cam = workspace.CurrentCamera
+        local hum = p.Character and p.Character:FindFirstChildOfClass("Humanoid")
+        if cam and hum and cam.CameraSubject ~= hum then
+            cam.CameraSubject = hum
+        end
+    end))
+end
+
+stopSpecBtn.MouseButton1Click:Connect(stopSpectate)
+stopSpecBtn.MouseEnter:Connect(function()
+    TweenService:Create(stopSpecBtn, TweenInfo.new(0.1), {BackgroundColor3 = RED}):Play()
+end)
+stopSpecBtn.MouseLeave:Connect(function()
+    TweenService:Create(stopSpecBtn, TweenInfo.new(0.1), {BackgroundColor3 = Color3.fromRGB(60,28,40)}):Play()
+end)
+
+-- balik ke kamera sendiri kalau karakter kita respawn
+LP.CharacterAdded:Connect(function()
+    if spectating then
+        task.wait(0.4)
+        applySpectateSubject(spectating)
+    end
+end)
+
 -- populate
 local function populate()
     for _, c in ipairs(pListScroll:GetChildren()) do
@@ -758,7 +906,7 @@ local function populate()
             corner(dot, 4)
 
             local nameLbl = Instance.new("TextLabel")
-            nameLbl.Size        = UDim2.new(1,-52,1,0)
+            nameLbl.Size        = UDim2.new(1,-96,1,0)
             nameLbl.Position    = UDim2.new(0,22,0,0)
             nameLbl.BackgroundTransparency = 1
             nameLbl.Text        = p.Name
@@ -769,6 +917,7 @@ local function populate()
             nameLbl.Parent      = row
 
             local selBtn = Instance.new("TextButton")
+            selBtn.Name         = "FlingBtn"
             selBtn.Size         = UDim2.new(0,38,0,20)
             selBtn.Position     = UDim2.new(1,-42,0.5,-10)
             selBtn.BackgroundColor3 = ACCDIM
@@ -780,12 +929,33 @@ local function populate()
             selBtn.Parent       = row
             corner(selBtn, 4)
 
+            local viewBtn = Instance.new("TextButton")
+            viewBtn.Name        = "ViewBtn"
+            viewBtn.Size        = UDim2.new(0,38,0,20)
+            viewBtn.Position    = UDim2.new(1,-84,0.5,-10)
+            viewBtn.BackgroundColor3 = Color3.fromRGB(30,70,70)
+            viewBtn.Text        = "VIEW"
+            viewBtn.TextColor3  = WHITE
+            viewBtn.Font        = Enum.Font.GothamBold
+            viewBtn.TextSize    = 10
+            viewBtn.AutoButtonColor = false
+            viewBtn.Parent      = row
+            corner(viewBtn, 4)
+
+            viewBtn.MouseButton1Click:Connect(function()
+                if spectating == p then
+                    stopSpectate()
+                else
+                    startSpectate(p)
+                end
+            end)
+
             selBtn.MouseButton1Click:Connect(function()
                 -- reset semua row
                 for _, r in ipairs(pListScroll:GetChildren()) do
                     if r:IsA("Frame") then
                         r.BackgroundColor3 = Color3.fromRGB(28,28,46)
-                        local sb = r:FindFirstChildWhichIsA("TextButton")
+                        local sb = r:FindFirstChild("FlingBtn")
                         if sb then sb.BackgroundColor3 = ACCDIM end
                         local dd = r:FindFirstChild("SelDot")
                         if dd then dd:Destroy() end
@@ -827,6 +997,7 @@ Players.PlayerAdded:Connect(populate)
 Players.PlayerRemoving:Connect(function(p)
     task.wait(0.1)
     populate()
+    if spectating == p then stopSpectate() end
     if Cfg.Target == p.Name then
         Cfg.Target = nil
         selLbl.Text = "Target: belum dipilih"
