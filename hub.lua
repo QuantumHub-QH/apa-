@@ -1,965 +1,830 @@
--- // WLEO x NEKO | Delta Fling Player
--- // UI: Toggle kiri layar, player list, power setting, fling part toggle
+-- // WLEO x NEKO | Delta Fling Player v2
+-- // Execute langsung, toggle kiri layar
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
+local Players         = game:GetService("Players")
+local RunService      = game:GetService("RunService")
+local UserInputService= game:GetService("UserInputService")
+local TweenService    = game:GetService("TweenService")
 
-local LocalPlayer = Players.LocalPlayer
-local Mouse = LocalPlayer:GetMouse()
+local LP  = Players.LocalPlayer
+repeat task.wait() until LP.Character
+local Char= LP.Character
 
 -- ============================================================
--- CONFIG DEFAULT
+-- STATE
 -- ============================================================
-local Config = {
-    Power         = 150,       -- kekuatan fling
-    FlingPart     = false,     -- fling part juga
-    FlingEnabled  = false,     -- master toggle fling
-    TargetPlayer  = nil,       -- player target (string name)
-    AutoRefresh   = true,
+local Cfg = {
+    Power       = 150,
+    FlingPart   = false,
+    FlingOn     = false,
+    Target      = nil,
 }
 
+local FlingConn = nil
+
 -- ============================================================
--- DELTA / VELOCITY ENGINE
+-- FLING ENGINE
 -- ============================================================
-local FlingConnection = nil
-local LastCF = nil
-
-local function GetCharacter(player)
-    return player and player.Character
+local function getRoot(p)
+    local c = p and p.Character
+    return c and c:FindFirstChild("HumanoidRootPart")
 end
 
-local function GetRoot(player)
-    local char = GetCharacter(player)
-    return char and char:FindFirstChild("HumanoidRootPart")
-end
+local function doFling()
+    if not Cfg.FlingOn or not Cfg.Target then return end
+    local tgt = Players:FindFirstChild(Cfg.Target)
+    if not tgt then return end
 
-local function GetLocalRoot()
-    local char = LocalPlayer.Character
-    return char and char:FindFirstChild("HumanoidRootPart")
-end
+    local tRoot = getRoot(tgt)
+    local lRoot = getRoot(LP)
+    if not tRoot or not lRoot then return end
 
-local function FlingTarget()
-    if not Config.FlingEnabled then return end
-    if not Config.TargetPlayer or Config.TargetPlayer == "" then return end
+    local saved = lRoot.CFrame
+    lRoot.CFrame = tRoot.CFrame
 
-    local target = Players:FindFirstChild(Config.TargetPlayer)
-    if not target then return end
+    local dir = (tRoot.CFrame.LookVector + Vector3.new(
+        math.random(-10,10)*0.05,
+        math.random(3,8)*0.1,
+        math.random(-10,10)*0.05
+    )).Unit * Cfg.Power
 
-    local targetRoot = GetRoot(target)
-    local localRoot  = GetLocalRoot()
-    if not targetRoot or not localRoot then return end
-
-    -- Delta fling: teleport ke target lalu apply velocity ekstrem
-    local savedCF = localRoot.CFrame
-
-    -- snap ke target
-    localRoot.CFrame = targetRoot.CFrame
-
-    -- apply velocity
-    local vel = targetRoot.AssemblyLinearVelocity
-    local direction = (targetRoot.CFrame.LookVector + Vector3.new(
-        math.random(-10, 10) * 0.1,
-        math.random(5, 10) * 0.1,
-        math.random(-10, 10) * 0.1
-    )).Unit
-
-    targetRoot.AssemblyLinearVelocity = direction * Config.Power
-    targetRoot.AssemblyAngularVelocity = Vector3.new(
-        math.random(-Config.Power, Config.Power),
-        math.random(-Config.Power, Config.Power),
-        math.random(-Config.Power, Config.Power)
+    tRoot.AssemblyLinearVelocity = dir
+    tRoot.AssemblyAngularVelocity = Vector3.new(
+        math.random(-Cfg.Power, Cfg.Power),
+        math.random(-Cfg.Power, Cfg.Power),
+        math.random(-Cfg.Power, Cfg.Power)
     )
 
-    -- fling part juga kalau aktif
-    if Config.FlingPart then
-        local char = target.Character
-        if char then
-            for _, part in ipairs(char:GetDescendants()) do
-                if part:IsA("BasePart") and part ~= targetRoot then
-                    part.AssemblyLinearVelocity = direction * Config.Power
-                    part.AssemblyAngularVelocity = Vector3.new(
-                        math.random(-Config.Power, Config.Power),
-                        math.random(-Config.Power, Config.Power),
-                        math.random(-Config.Power, Config.Power)
-                    )
-                end
+    if Cfg.FlingPart and tgt.Character then
+        for _, p in ipairs(tgt.Character:GetDescendants()) do
+            if p:IsA("BasePart") and p ~= tRoot then
+                p.AssemblyLinearVelocity = dir
+                p.AssemblyAngularVelocity = Vector3.new(
+                    math.random(-Cfg.Power,Cfg.Power),
+                    math.random(-Cfg.Power,Cfg.Power),
+                    math.random(-Cfg.Power,Cfg.Power)
+                )
             end
         end
     end
 
-    -- balik ke posisi sendiri
-    task.delay(0.08, function()
-        if localRoot then
-            localRoot.CFrame = savedCF
+    task.delay(0.07, function()
+        if lRoot and lRoot.Parent then
+            lRoot.CFrame = saved
         end
     end)
 end
 
-local function StartFling()
-    if FlingConnection then FlingConnection:Disconnect() end
-    FlingConnection = RunService.Heartbeat:Connect(function()
-        FlingTarget()
-    end)
+local function startFling()
+    if FlingConn then FlingConn:Disconnect() end
+    FlingConn = RunService.Heartbeat:Connect(doFling)
 end
 
-local function StopFling()
-    if FlingConnection then
-        FlingConnection:Disconnect()
-        FlingConnection = nil
+local function stopFling()
+    if FlingConn then FlingConn:Disconnect(); FlingConn = nil end
+end
+
+-- ============================================================
+-- GUI PARENT
+-- ============================================================
+local gui
+do
+    local ok, cg = pcall(function() return game:GetService("CoreGui") end)
+    if ok and cg then
+        local old = cg:FindFirstChild("NekoFlingV2")
+        if old then old:Destroy() end
+        gui = Instance.new("ScreenGui")
+        gui.Name = "NekoFlingV2"
+        gui.ResetOnSpawn = false
+        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        gui.IgnoreGuiInset = true
+        gui.Parent = cg
+    else
+        local old = LP.PlayerGui:FindFirstChild("NekoFlingV2")
+        if old then old:Destroy() end
+        gui = Instance.new("ScreenGui")
+        gui.Name = "NekoFlingV2"
+        gui.ResetOnSpawn = false
+        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        gui.IgnoreGuiInset = true
+        gui.Parent = LP.PlayerGui
     end
 end
 
 -- ============================================================
--- UI BUILDER
+-- HELPERS
 -- ============================================================
-
--- Warna tema
-local C = {
-    BG          = Color3.fromRGB(13, 13, 20),
-    Panel       = Color3.fromRGB(20, 20, 32),
-    Accent      = Color3.fromRGB(120, 80, 255),
-    AccentDim   = Color3.fromRGB(70, 45, 160),
-    AccentGlow  = Color3.fromRGB(160, 120, 255),
-    Text        = Color3.fromRGB(230, 230, 255),
-    TextDim     = Color3.fromRGB(130, 130, 170),
-    Green       = Color3.fromRGB(80, 220, 120),
-    Red         = Color3.fromRGB(220, 70, 70),
-    Border      = Color3.fromRGB(50, 50, 80),
-    RowHover    = Color3.fromRGB(30, 30, 50),
-    ToggleBG    = Color3.fromRGB(35, 35, 55),
-    White       = Color3.fromRGB(255, 255, 255),
-    Shadow      = Color3.fromRGB(5, 5, 10),
-}
-
-local function new(class, props, children)
-    local obj = Instance.new(class)
-    for k, v in pairs(props or {}) do
-        obj[k] = v
-    end
-    for _, child in ipairs(children or {}) do
-        child.Parent = obj
-    end
-    return obj
+local function corner(obj, r)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, r or 8)
+    c.Parent = obj
 end
 
-local function Label(props)
-    return new("TextLabel", {
-        BackgroundTransparency = 1,
-        Font                   = Enum.Font.GothamBold,
-        TextColor3             = C.Text,
-        TextXAlignment         = Enum.TextXAlignment.Left,
-        TextSize               = 13,
-        Text                   = "",
-        Size                   = UDim2.new(1, 0, 0, 20),
-    }, {}):__index and nil or (function()
-        local l = Instance.new("TextLabel")
-        for k, v in pairs(props) do l[k] = v end
-        l.BackgroundTransparency = l.BackgroundTransparency ~= nil and l.BackgroundTransparency or 1
-        return l
-    end)()
+local function stroke(obj, col, th)
+    local s = Instance.new("UIStroke")
+    s.Color = col or Color3.fromRGB(60,60,90)
+    s.Thickness = th or 1
+    s.Parent = obj
 end
 
--- helper label beneran
-local function MakeLabel(parent, text, size, color, font, xalign)
-    local l = Instance.new("TextLabel")
-    l.BackgroundTransparency = 1
-    l.Text            = text
-    l.TextSize        = size or 13
-    l.TextColor3      = color or C.Text
-    l.Font            = font or Enum.Font.GothamBold
-    l.TextXAlignment  = xalign or Enum.TextXAlignment.Left
-    l.Size            = UDim2.new(1, 0, 0, 20)
-    l.Parent          = parent
+local function pad(obj, t,r,b,l)
+    local p = Instance.new("UIPadding")
+    p.PaddingTop    = UDim.new(0, t or 8)
+    p.PaddingRight  = UDim.new(0, r or 8)
+    p.PaddingBottom = UDim.new(0, b or 8)
+    p.PaddingLeft   = UDim.new(0, l or 8)
+    p.Parent = obj
+end
+
+local function listLayout(obj, padding)
+    local l = Instance.new("UIListLayout")
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    l.Padding = UDim.new(0, padding or 0)
+    l.Parent = obj
     return l
 end
 
-local function MakeCorner(parent, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius or 8)
-    c.Parent = parent
-    return c
+local function lbl(parent, txt, sz, col, font, xa, lo)
+    local l = Instance.new("TextLabel")
+    l.BackgroundTransparency = 1
+    l.Text = txt or ""
+    l.TextSize = sz or 13
+    l.TextColor3 = col or Color3.fromRGB(230,230,255)
+    l.Font = font or Enum.Font.Gotham
+    l.TextXAlignment = xa or Enum.TextXAlignment.Left
+    l.Size = UDim2.new(1,0,0,18)
+    l.LayoutOrder = lo or 0
+    l.Parent = parent
+    return l
 end
 
-local function MakePadding(parent, top, right, bottom, left)
-    local p = Instance.new("UIPadding")
-    p.PaddingTop    = UDim.new(0, top    or 8)
-    p.PaddingRight  = UDim.new(0, right  or 8)
-    p.PaddingBottom = UDim.new(0, bottom or 8)
-    p.PaddingLeft   = UDim.new(0, left   or 8)
-    p.Parent        = parent
-    return p
-end
-
-local function MakeStroke(parent, color, thickness)
-    local s = Instance.new("UIStroke")
-    s.Color     = color or C.Border
-    s.Thickness = thickness or 1
-    s.Parent    = parent
-    return s
-end
-
--- ============================================================
--- SCREEN GUI
--- ============================================================
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name                  = "NekoFlingUI"
-ScreenGui.ResetOnSpawn          = false
-ScreenGui.ZIndexBehavior        = Enum.ZIndexBehavior.Sibling
-ScreenGui.IgnoreGuiInset        = true
-ScreenGui.DisplayOrder          = 999
-ScreenGui.Parent                = (function()
-    local ok, svc = pcall(function() return game:GetService("CoreGui") end)
-    return ok and svc or LocalPlayer.PlayerGui
-end)()
+-- WARNA
+local BG       = Color3.fromRGB(12,12,20)
+local PANEL    = Color3.fromRGB(20,20,32)
+local ACC      = Color3.fromRGB(110,75,240)
+local ACCGLOW  = Color3.fromRGB(160,120,255)
+local ACCDIM   = Color3.fromRGB(55,38,130)
+local TXT      = Color3.fromRGB(225,225,255)
+local TXTDIM   = Color3.fromRGB(120,120,160)
+local GREEN    = Color3.fromRGB(70,210,110)
+local RED      = Color3.fromRGB(215,65,65)
+local BORDER   = Color3.fromRGB(45,45,75)
+local ROWBG    = Color3.fromRGB(28,28,46)
+local PILLOFF  = Color3.fromRGB(45,45,68)
+local WHITE    = Color3.fromRGB(255,255,255)
 
 -- ============================================================
 -- TOGGLE BUTTON (kiri layar)
 -- ============================================================
-local ToggleBtn = Instance.new("TextButton")
-ToggleBtn.Name              = "ToggleBtn"
-ToggleBtn.Size              = UDim2.new(0, 36, 0, 100)
-ToggleBtn.Position          = UDim2.new(0, 0, 0.5, -50)
-ToggleBtn.BackgroundColor3  = C.Accent
-ToggleBtn.BorderSizePixel   = 0
-ToggleBtn.Text              = ""
-ToggleBtn.AutoButtonColor   = false
-ToggleBtn.ZIndex            = 10
-ToggleBtn.Parent            = ScreenGui
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name              = "ToggleBtn"
+toggleBtn.Size              = UDim2.new(0,38,0,96)
+toggleBtn.Position          = UDim2.new(0,0,0.5,-48)
+toggleBtn.BackgroundColor3  = ACC
+toggleBtn.BorderSizePixel   = 0
+toggleBtn.Text              = ""
+toggleBtn.AutoButtonColor   = false
+toggleBtn.ZIndex            = 20
+toggleBtn.Parent            = gui
+corner(toggleBtn, 0)
 
-local ToggleCorner = Instance.new("UICorner")
-ToggleCorner.CornerRadius   = UDim.new(0, 8)
-ToggleCorner.Parent         = ToggleBtn
+-- right-side round corners only via corner hack
+local toggleCornerRight = Instance.new("UICorner")
+toggleCornerRight.CornerRadius = UDim.new(0,10)
+toggleCornerRight.Parent = toggleBtn
 
--- icon label di toggle
-local ToggleIcon = Instance.new("TextLabel")
-ToggleIcon.Size                 = UDim2.new(1, 0, 1, 0)
-ToggleIcon.BackgroundTransparency = 1
-ToggleIcon.Text                 = "⚡\nFLING"
-ToggleIcon.TextColor3           = C.White
-ToggleIcon.Font                 = Enum.Font.GothamBold
-ToggleIcon.TextSize             = 11
-ToggleIcon.TextWrapped          = true
-ToggleIcon.Parent               = ToggleBtn
+local toggleIco = Instance.new("TextLabel")
+toggleIco.Size = UDim2.new(1,0,1,0)
+toggleIco.BackgroundTransparency = 1
+toggleIco.Text = "⚡\nFLING"
+toggleIco.TextColor3 = WHITE
+toggleIco.Font = Enum.Font.GothamBold
+toggleIco.TextSize = 11
+toggleIco.TextWrapped = true
+toggleIco.ZIndex = 21
+toggleIco.Parent = toggleBtn
 
 -- ============================================================
 -- MAIN WINDOW
 -- ============================================================
-local MainFrame = Instance.new("Frame")
-MainFrame.Name              = "MainFrame"
-MainFrame.Size              = UDim2.new(0, 310, 0, 420)
-MainFrame.Position          = UDim2.new(0, 44, 0.5, -210)
-MainFrame.BackgroundColor3  = C.BG
-MainFrame.BorderSizePixel   = 0
-MainFrame.ClipsDescendants  = true
-MainFrame.Visible           = false
-MainFrame.ZIndex            = 5
-MainFrame.Parent            = ScreenGui
-
-MakeCorner(MainFrame, 12)
-MakeStroke(MainFrame, C.Border, 1)
-
--- shadow
-local Shadow = Instance.new("Frame")
-Shadow.Name             = "Shadow"
-Shadow.Size             = UDim2.new(1, 10, 1, 10)
-Shadow.Position         = UDim2.new(0, -5, 0, 5)
-Shadow.BackgroundColor3 = C.Shadow
-Shadow.BorderSizePixel  = 0
-Shadow.ZIndex           = 4
-Shadow.Parent           = ScreenGui
-MakeCorner(Shadow, 14)
+local win = Instance.new("Frame")
+win.Name            = "Win"
+win.Size            = UDim2.new(0,308,0,430)
+win.Position        = UDim2.new(0,42,0.5,-215)
+win.BackgroundColor3= BG
+win.BorderSizePixel = 0
+win.ClipsDescendants= true
+win.Visible         = false
+win.ZIndex          = 10
+win.Parent          = gui
+corner(win, 12)
+stroke(win, BORDER, 1)
 
 -- ============================================================
 -- HEADER
 -- ============================================================
-local Header = Instance.new("Frame")
-Header.Name             = "Header"
-Header.Size             = UDim2.new(1, 0, 0, 44)
-Header.BackgroundColor3 = C.Panel
-Header.BorderSizePixel  = 0
-Header.ZIndex           = 6
-Header.Parent           = MainFrame
-MakeCorner(Header, 12)
+local hdr = Instance.new("Frame")
+hdr.Size            = UDim2.new(1,0,0,46)
+hdr.BackgroundColor3= PANEL
+hdr.BorderSizePixel = 0
+hdr.ZIndex          = 11
+hdr.Parent          = win
+corner(hdr, 12)
 
--- fix top corners header
-local HeaderFix = Instance.new("Frame")
-HeaderFix.Size              = UDim2.new(1, 0, 0, 10)
-HeaderFix.Position          = UDim2.new(0, 0, 1, -10)
-HeaderFix.BackgroundColor3  = C.Panel
-HeaderFix.BorderSizePixel   = 0
-HeaderFix.ZIndex            = 6
-HeaderFix.Parent            = Header
+-- patch bottom of header (rounded top only)
+local hdrFix = Instance.new("Frame")
+hdrFix.Size             = UDim2.new(1,0,0,12)
+hdrFix.Position         = UDim2.new(0,0,1,-12)
+hdrFix.BackgroundColor3 = PANEL
+hdrFix.BorderSizePixel  = 0
+hdrFix.ZIndex           = 11
+hdrFix.Parent           = hdr
 
-local HeaderTitle = Instance.new("TextLabel")
-HeaderTitle.Size                    = UDim2.new(1, -50, 1, 0)
-HeaderTitle.Position                = UDim2.new(0, 14, 0, 0)
-HeaderTitle.BackgroundTransparency  = 1
-HeaderTitle.Text                    = "⚡ DELTA FLING"
-HeaderTitle.TextColor3              = C.AccentGlow
-HeaderTitle.Font                    = Enum.Font.GothamBold
-HeaderTitle.TextSize                = 15
-HeaderTitle.TextXAlignment          = Enum.TextXAlignment.Left
-HeaderTitle.ZIndex                  = 7
-HeaderTitle.Parent                  = Header
+local hdrTitle = Instance.new("TextLabel")
+hdrTitle.Size               = UDim2.new(1,-50,0,26)
+hdrTitle.Position           = UDim2.new(0,14,0,8)
+hdrTitle.BackgroundTransparency = 1
+hdrTitle.Text               = "⚡  DELTA FLING"
+hdrTitle.TextColor3         = ACCGLOW
+hdrTitle.Font               = Enum.Font.GothamBold
+hdrTitle.TextSize           = 15
+hdrTitle.TextXAlignment     = Enum.TextXAlignment.Left
+hdrTitle.ZIndex             = 12
+hdrTitle.Parent             = hdr
 
-local SubTitle = Instance.new("TextLabel")
-SubTitle.Size                   = UDim2.new(1, -50, 0, 14)
-SubTitle.Position               = UDim2.new(0, 14, 0, 26)
-SubTitle.BackgroundTransparency = 1
-SubTitle.Text                   = "WLEO x NEKO"
-SubTitle.TextColor3             = C.TextDim
-SubTitle.Font                   = Enum.Font.Gotham
-SubTitle.TextSize               = 10
-SubTitle.TextXAlignment         = Enum.TextXAlignment.Left
-SubTitle.ZIndex                 = 7
-SubTitle.Parent                 = Header
+local hdrSub = Instance.new("TextLabel")
+hdrSub.Size                 = UDim2.new(1,-50,0,14)
+hdrSub.Position             = UDim2.new(0,14,0,28)
+hdrSub.BackgroundTransparency = 1
+hdrSub.Text                 = "WLEO x NEKO"
+hdrSub.TextColor3           = TXTDIM
+hdrSub.Font                 = Enum.Font.Gotham
+hdrSub.TextSize             = 10
+hdrSub.TextXAlignment       = Enum.TextXAlignment.Left
+hdrSub.ZIndex               = 12
+hdrSub.Parent               = hdr
 
--- Close button
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size               = UDim2.new(0, 28, 0, 28)
-CloseBtn.Position           = UDim2.new(1, -36, 0, 8)
-CloseBtn.BackgroundColor3   = Color3.fromRGB(50, 25, 60)
-CloseBtn.Text               = "✕"
-CloseBtn.TextColor3         = C.Text
-CloseBtn.Font               = Enum.Font.GothamBold
-CloseBtn.TextSize           = 13
-CloseBtn.AutoButtonColor    = false
-CloseBtn.ZIndex             = 8
-CloseBtn.Parent             = Header
-MakeCorner(CloseBtn, 6)
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size               = UDim2.new(0,26,0,26)
+closeBtn.Position           = UDim2.new(1,-34,0,10)
+closeBtn.BackgroundColor3   = Color3.fromRGB(50,25,65)
+closeBtn.Text               = "✕"
+closeBtn.TextColor3         = TXT
+closeBtn.Font               = Enum.Font.GothamBold
+closeBtn.TextSize           = 12
+closeBtn.AutoButtonColor    = false
+closeBtn.ZIndex             = 13
+closeBtn.Parent             = hdr
+corner(closeBtn, 6)
 
 -- ============================================================
--- CONTENT SCROLL
+-- SCROLL CONTENT
 -- ============================================================
-local Content = Instance.new("ScrollingFrame")
-Content.Name                        = "Content"
-Content.Size                        = UDim2.new(1, 0, 1, -44)
-Content.Position                    = UDim2.new(0, 0, 0, 44)
-Content.BackgroundTransparency      = 1
-Content.BorderSizePixel             = 0
-Content.ScrollBarThickness          = 3
-Content.ScrollBarImageColor3        = C.Accent
-Content.CanvasSize                  = UDim2.new(0, 0, 0, 0)
-Content.AutomaticCanvasSize         = Enum.AutomaticSize.Y
-Content.ZIndex                      = 6
-Content.Parent                      = MainFrame
-
-local ContentLayout = Instance.new("UIListLayout")
-ContentLayout.SortOrder     = Enum.SortOrder.LayoutOrder
-ContentLayout.Padding       = UDim.new(0, 0)
-ContentLayout.Parent        = Content
-
-MakePadding(Content, 10, 10, 10, 10)
+local scroll = Instance.new("ScrollingFrame")
+scroll.Size                     = UDim2.new(1,0,1,-46)
+scroll.Position                 = UDim2.new(0,0,0,46)
+scroll.BackgroundTransparency   = 1
+scroll.BorderSizePixel          = 0
+scroll.ScrollBarThickness       = 3
+scroll.ScrollBarImageColor3     = ACC
+scroll.CanvasSize               = UDim2.new(0,0,0,0)
+scroll.AutomaticCanvasSize      = Enum.AutomaticSize.Y
+scroll.ZIndex                   = 11
+scroll.Parent                   = win
+listLayout(scroll, 6)
+pad(scroll, 10,10,16,10)
 
 -- ============================================================
--- SECTION: MASTER TOGGLE FLING
+-- SECTION BUILDER
 -- ============================================================
-local function MakeSection(parent, title, order)
-    local sec = Instance.new("Frame")
-    sec.Name                = title
-    sec.Size                = UDim2.new(1, 0, 0, 0)
-    sec.AutomaticSize       = Enum.AutomaticSize.Y
-    sec.BackgroundColor3    = C.Panel
-    sec.BorderSizePixel     = 0
-    sec.LayoutOrder         = order
-    sec.Parent              = parent
-    MakeCorner(sec, 8)
-    MakePadding(sec, 10, 10, 10, 10)
-    MakeStroke(sec, C.Border, 1)
-
-    local gap = Instance.new("Frame")
-    gap.Size                = UDim2.new(1, 0, 0, 8)
-    gap.BackgroundTransparency = 1
-    gap.LayoutOrder         = order - 1
-    gap.Parent              = parent
-
-    local layout = Instance.new("UIListLayout")
-    layout.SortOrder        = Enum.SortOrder.LayoutOrder
-    layout.Padding          = UDim.new(0, 6)
-    layout.Parent           = sec
-
-    return sec
+local function section(title, order)
+    local f = Instance.new("Frame")
+    f.Name              = title
+    f.Size              = UDim2.new(1,0,0,0)
+    f.AutomaticSize     = Enum.AutomaticSize.Y
+    f.BackgroundColor3  = PANEL
+    f.BorderSizePixel   = 0
+    f.LayoutOrder       = order
+    f.Parent            = scroll
+    corner(f, 8)
+    stroke(f, BORDER, 1)
+    pad(f, 10,10,10,10)
+    listLayout(f, 6)
+    return f
 end
 
 -- ============================================================
--- TOGGLE PILL BUILDER
+-- PILL TOGGLE BUILDER
 -- ============================================================
-local function MakeTogglePill(parent, labelText, defaultOn, order, onChange)
+local function pillToggle(parent, text, default, order, cb)
     local row = Instance.new("Frame")
-    row.Size                = UDim2.new(1, 0, 0, 32)
-    row.BackgroundColor3    = C.ToggleBG
-    row.BorderSizePixel     = 0
-    row.LayoutOrder         = order
-    row.Parent              = parent
-    MakeCorner(row, 7)
+    row.Size            = UDim2.new(1,0,0,30)
+    row.BackgroundColor3= ROWBG
+    row.BorderSizePixel = 0
+    row.LayoutOrder     = order
+    row.Parent          = parent
+    corner(row, 7)
 
-    local lbl = Instance.new("TextLabel")
-    lbl.Size                    = UDim2.new(1, -60, 1, 0)
-    lbl.Position                = UDim2.new(0, 10, 0, 0)
-    lbl.BackgroundTransparency  = 1
-    lbl.Text                    = labelText
-    lbl.TextColor3              = C.Text
-    lbl.Font                    = Enum.Font.Gotham
-    lbl.TextSize                = 13
-    lbl.TextXAlignment          = Enum.TextXAlignment.Left
-    lbl.Parent                  = row
+    local tx = Instance.new("TextLabel")
+    tx.Size             = UDim2.new(1,-58,1,0)
+    tx.Position         = UDim2.new(0,10,0,0)
+    tx.BackgroundTransparency = 1
+    tx.Text             = text
+    tx.TextColor3       = TXT
+    tx.Font             = Enum.Font.Gotham
+    tx.TextSize         = 13
+    tx.TextXAlignment   = Enum.TextXAlignment.Left
+    tx.Parent           = row
 
-    -- pill container
     local pillBG = Instance.new("Frame")
-    pillBG.Size             = UDim2.new(0, 44, 0, 22)
-    pillBG.Position         = UDim2.new(1, -54, 0.5, -11)
-    pillBG.BackgroundColor3 = defaultOn and C.Accent or Color3.fromRGB(50, 50, 70)
-    pillBG.BorderSizePixel  = 0
-    pillBG.Parent           = row
-    MakeCorner(pillBG, 11)
+    pillBG.Size         = UDim2.new(0,42,0,20)
+    pillBG.Position     = UDim2.new(1,-52,0.5,-10)
+    pillBG.BackgroundColor3 = default and ACC or PILLOFF
+    pillBG.BorderSizePixel = 0
+    pillBG.Parent       = row
+    corner(pillBG, 10)
 
     local knob = Instance.new("Frame")
-    knob.Size               = UDim2.new(0, 16, 0, 16)
-    knob.Position           = defaultOn and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
-    knob.BackgroundColor3   = C.White
-    knob.BorderSizePixel    = 0
-    knob.Parent             = pillBG
-    MakeCorner(knob, 8)
+    knob.Size           = UDim2.new(0,14,0,14)
+    knob.Position       = default and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
+    knob.BackgroundColor3 = WHITE
+    knob.BorderSizePixel = 0
+    knob.Parent         = pillBG
+    corner(knob, 7)
 
-    local state = defaultOn
+    local state = default
+    local hitbox = Instance.new("TextButton")
+    hitbox.Size         = UDim2.new(1,0,1,0)
+    hitbox.BackgroundTransparency = 1
+    hitbox.Text         = ""
+    hitbox.Parent       = row
 
-    local btn = Instance.new("TextButton")
-    btn.Size                = UDim2.new(1, 0, 1, 0)
-    btn.BackgroundTransparency = 1
-    btn.Text                = ""
-    btn.Parent              = row
-
-    btn.MouseButton1Click:Connect(function()
+    hitbox.MouseButton1Click:Connect(function()
         state = not state
-        local goal = state
-            and {BackgroundColor3 = C.Accent}
-            or  {BackgroundColor3 = Color3.fromRGB(50, 50, 70)}
-        TweenService:Create(pillBG, TweenInfo.new(0.2), goal):Play()
-        TweenService:Create(knob, TweenInfo.new(0.2), {
-            Position = goal and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+        TweenService:Create(pillBG, TweenInfo.new(0.18), {
+            BackgroundColor3 = state and ACC or PILLOFF
         }):Play()
-        if onChange then onChange(state) end
+        TweenService:Create(knob, TweenInfo.new(0.18), {
+            Position = state and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
+        }):Play()
+        if cb then cb(state) end
     end)
 
-    return row, function() return state end
+    return row
 end
 
 -- ============================================================
--- SECTION 1: MASTER FLING
+-- SECTION 1 — MASTER FLING TOGGLE
 -- ============================================================
-local Sec1 = MakeSection(Content, "Master", 1)
+local s1 = section("FlingMaster", 1)
 
 local masterRow = Instance.new("Frame")
-masterRow.Size              = UDim2.new(1, 0, 0, 36)
-masterRow.BackgroundColor3  = Color3.fromRGB(30, 20, 50)
-masterRow.BorderSizePixel   = 0
-masterRow.LayoutOrder       = 1
-masterRow.Parent            = Sec1
-MakeCorner(masterRow, 8)
-MakeStroke(masterRow, C.Accent, 1)
+masterRow.Size          = UDim2.new(1,0,0,36)
+masterRow.BackgroundColor3 = Color3.fromRGB(28,18,52)
+masterRow.BorderSizePixel = 0
+masterRow.LayoutOrder   = 1
+masterRow.Parent        = s1
+corner(masterRow, 8)
+stroke(masterRow, ACC, 1)
 
 local masterLbl = Instance.new("TextLabel")
-masterLbl.Size                  = UDim2.new(1, -60, 1, 0)
-masterLbl.Position              = UDim2.new(0, 10, 0, 0)
+masterLbl.Size          = UDim2.new(1,-58,1,0)
+masterLbl.Position      = UDim2.new(0,12,0,0)
 masterLbl.BackgroundTransparency = 1
-masterLbl.Text                  = "⚡  FLING AKTIF"
-masterLbl.TextColor3            = C.AccentGlow
-masterLbl.Font                  = Enum.Font.GothamBold
-masterLbl.TextSize              = 14
-masterLbl.TextXAlignment        = Enum.TextXAlignment.Left
-masterLbl.Parent                = masterRow
+masterLbl.Text          = "⚡  FLING AKTIF"
+masterLbl.TextColor3    = ACCGLOW
+masterLbl.Font          = Enum.Font.GothamBold
+masterLbl.TextSize      = 14
+masterLbl.TextXAlignment= Enum.TextXAlignment.Left
+masterLbl.Parent        = masterRow
 
-local masterPillBG = Instance.new("Frame")
-masterPillBG.Size               = UDim2.new(0, 44, 0, 22)
-masterPillBG.Position           = UDim2.new(1, -54, 0.5, -11)
-masterPillBG.BackgroundColor3   = Color3.fromRGB(50, 50, 70)
-masterPillBG.BorderSizePixel    = 0
-masterPillBG.Parent             = masterRow
-MakeCorner(masterPillBG, 11)
+local mPillBG = Instance.new("Frame")
+mPillBG.Size            = UDim2.new(0,42,0,20)
+mPillBG.Position        = UDim2.new(1,-52,0.5,-10)
+mPillBG.BackgroundColor3= PILLOFF
+mPillBG.BorderSizePixel = 0
+mPillBG.Parent          = masterRow
+corner(mPillBG, 10)
 
-local masterKnob = Instance.new("Frame")
-masterKnob.Size             = UDim2.new(0, 16, 0, 16)
-masterKnob.Position         = UDim2.new(0, 3, 0.5, -8)
-masterKnob.BackgroundColor3 = C.White
-masterKnob.BorderSizePixel  = 0
-masterKnob.Parent           = masterPillBG
-MakeCorner(masterKnob, 8)
+local mKnob = Instance.new("Frame")
+mKnob.Size              = UDim2.new(0,14,0,14)
+mKnob.Position          = UDim2.new(0,3,0.5,-7)
+mKnob.BackgroundColor3  = WHITE
+mKnob.BorderSizePixel   = 0
+mKnob.Parent            = mPillBG
+corner(mKnob, 7)
 
-local masterBtn = Instance.new("TextButton")
-masterBtn.Size              = UDim2.new(1, 0, 1, 0)
-masterBtn.BackgroundTransparency = 1
-masterBtn.Text              = ""
-masterBtn.Parent            = masterRow
+local mHit = Instance.new("TextButton")
+mHit.Size               = UDim2.new(1,0,1,0)
+mHit.BackgroundTransparency = 1
+mHit.Text               = ""
+mHit.Parent             = masterRow
 
-masterBtn.MouseButton1Click:Connect(function()
-    Config.FlingEnabled = not Config.FlingEnabled
-    local on = Config.FlingEnabled
-    TweenService:Create(masterPillBG, TweenInfo.new(0.2), {
-        BackgroundColor3 = on and C.Accent or Color3.fromRGB(50, 50, 70)
+mHit.MouseButton1Click:Connect(function()
+    Cfg.FlingOn = not Cfg.FlingOn
+    TweenService:Create(mPillBG, TweenInfo.new(0.18), {
+        BackgroundColor3 = Cfg.FlingOn and ACC or PILLOFF
     }):Play()
-    TweenService:Create(masterKnob, TweenInfo.new(0.2), {
-        Position = on and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+    TweenService:Create(mKnob, TweenInfo.new(0.18), {
+        Position = Cfg.FlingOn and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
     }):Play()
-    if on then
-        StartFling()
-    else
-        StopFling()
-    end
+    if Cfg.FlingOn then startFling() else stopFling() end
 end)
 
 -- ============================================================
--- SECTION 2: POWER SETTING
+-- SECTION 2 — POWER
 -- ============================================================
-local Sec2 = MakeSection(Content, "Power", 3)
+local s2 = section("Power", 2)
 
-local powerTitle = Instance.new("TextLabel")
-powerTitle.Size                     = UDim2.new(1, 0, 0, 18)
-powerTitle.BackgroundTransparency   = 1
-powerTitle.Text                     = "POWER"
-powerTitle.TextColor3               = C.TextDim
-powerTitle.Font                     = Enum.Font.GothamBold
-powerTitle.TextSize                 = 10
-powerTitle.TextXAlignment           = Enum.TextXAlignment.Left
-powerTitle.LayoutOrder              = 1
-powerTitle.Parent                   = Sec2
+lbl(s2, "POWER", 10, TXTDIM, Enum.Font.GothamBold, Enum.TextXAlignment.Left, 1)
 
--- Power display
-local powerDisplay = Instance.new("TextLabel")
-powerDisplay.Size                   = UDim2.new(1, 0, 0, 36)
-powerDisplay.BackgroundColor3       = C.ToggleBG
-powerDisplay.Text                   = tostring(Config.Power)
-powerDisplay.TextColor3             = C.AccentGlow
-powerDisplay.Font                   = Enum.Font.GothamBold
-powerDisplay.TextSize               = 22
-powerDisplay.LayoutOrder            = 2
-powerDisplay.Parent                 = Sec2
-MakeCorner(powerDisplay, 7)
-MakeStroke(powerDisplay, C.Border, 1)
+local powerNum = Instance.new("TextLabel")
+powerNum.Size           = UDim2.new(1,0,0,38)
+powerNum.BackgroundColor3 = ROWBG
+powerNum.Text           = tostring(Cfg.Power)
+powerNum.TextColor3     = ACCGLOW
+powerNum.Font           = Enum.Font.GothamBold
+powerNum.TextSize       = 24
+powerNum.LayoutOrder    = 2
+powerNum.Parent         = s2
+corner(powerNum, 7)
+stroke(powerNum, BORDER, 1)
 
--- Slider
-local sliderFrame = Instance.new("Frame")
-sliderFrame.Size            = UDim2.new(1, 0, 0, 20)
-sliderFrame.BackgroundColor3 = C.ToggleBG
-sliderFrame.BorderSizePixel = 0
-sliderFrame.LayoutOrder     = 3
-sliderFrame.Parent          = Sec2
-MakeCorner(sliderFrame, 6)
+-- slider
+local sliderWrap = Instance.new("Frame")
+sliderWrap.Size         = UDim2.new(1,0,0,22)
+sliderWrap.BackgroundColor3 = ROWBG
+sliderWrap.BorderSizePixel = 0
+sliderWrap.LayoutOrder  = 3
+sliderWrap.Parent       = s2
+corner(sliderWrap, 6)
 
-local sliderTrack = Instance.new("Frame")
-sliderTrack.Size                = UDim2.new(1, -20, 0, 4)
-sliderTrack.Position            = UDim2.new(0, 10, 0.5, -2)
-sliderTrack.BackgroundColor3    = Color3.fromRGB(50, 50, 70)
-sliderTrack.BorderSizePixel     = 0
-sliderTrack.Parent              = sliderFrame
-MakeCorner(sliderTrack, 2)
+local track = Instance.new("Frame")
+track.Size              = UDim2.new(1,-20,0,4)
+track.Position          = UDim2.new(0,10,0.5,-2)
+track.BackgroundColor3  = PILLOFF
+track.BorderSizePixel   = 0
+track.Parent            = sliderWrap
+corner(track, 2)
 
-local sliderFill = Instance.new("Frame")
-sliderFill.Size             = UDim2.new(Config.Power / 1000, 0, 1, 0)
-sliderFill.BackgroundColor3 = C.Accent
-sliderFill.BorderSizePixel  = 0
-sliderFill.Parent           = sliderTrack
-MakeCorner(sliderFill, 2)
+local fill = Instance.new("Frame")
+fill.Size               = UDim2.new(Cfg.Power/1000,0,1,0)
+fill.BackgroundColor3   = ACC
+fill.BorderSizePixel    = 0
+fill.Parent             = track
+corner(fill, 2)
 
-local sliderKnob = Instance.new("Frame")
-sliderKnob.Size             = UDim2.new(0, 14, 0, 14)
-sliderKnob.Position         = UDim2.new(Config.Power / 1000, -7, 0.5, -7)
-sliderKnob.BackgroundColor3 = C.White
-sliderKnob.BorderSizePixel  = 0
-sliderKnob.Parent           = sliderTrack
-MakeCorner(sliderKnob, 7)
+local sKnob = Instance.new("Frame")
+sKnob.Size              = UDim2.new(0,14,0,14)
+sKnob.Position          = UDim2.new(Cfg.Power/1000,-7,0.5,-7)
+sKnob.BackgroundColor3  = WHITE
+sKnob.BorderSizePixel   = 0
+sKnob.Parent            = track
+corner(sKnob, 7)
 
--- slider min/max label
-local sliderLabels = Instance.new("Frame")
-sliderLabels.Size               = UDim2.new(1, 0, 0, 14)
-sliderLabels.BackgroundTransparency = 1
-sliderLabels.LayoutOrder        = 4
-sliderLabels.Parent             = Sec2
+local rangeRow = Instance.new("Frame")
+rangeRow.Size           = UDim2.new(1,0,0,14)
+rangeRow.BackgroundTransparency = 1
+rangeRow.LayoutOrder    = 4
+rangeRow.Parent         = s2
 
-local minLbl = Instance.new("TextLabel")
-minLbl.Size                     = UDim2.new(0.5, 0, 1, 0)
-minLbl.BackgroundTransparency   = 1
-minLbl.Text                     = "0"
-minLbl.TextColor3               = C.TextDim
-minLbl.Font                     = Enum.Font.Gotham
-minLbl.TextSize                 = 10
-minLbl.TextXAlignment           = Enum.TextXAlignment.Left
-minLbl.Parent                   = sliderLabels
+local rMin = Instance.new("TextLabel")
+rMin.Size               = UDim2.new(0.5,0,1,0)
+rMin.BackgroundTransparency = 1
+rMin.Text               = "0"
+rMin.TextColor3         = TXTDIM
+rMin.Font               = Enum.Font.Gotham
+rMin.TextSize           = 10
+rMin.TextXAlignment     = Enum.TextXAlignment.Left
+rMin.Parent             = rangeRow
 
-local maxLbl = Instance.new("TextLabel")
-maxLbl.Size                     = UDim2.new(0.5, 0, 1, 0)
-maxLbl.Position                 = UDim2.new(0.5, 0, 0, 0)
-maxLbl.BackgroundTransparency   = 1
-maxLbl.Text                     = "1000"
-maxLbl.TextColor3               = C.TextDim
-maxLbl.Font                     = Enum.Font.Gotham
-maxLbl.TextSize                 = 10
-maxLbl.TextXAlignment           = Enum.TextXAlignment.Right
-maxLbl.Parent                   = sliderLabels
+local rMax = Instance.new("TextLabel")
+rMax.Size               = UDim2.new(0.5,0,1,0)
+rMax.Position           = UDim2.new(0.5,0,0,0)
+rMax.BackgroundTransparency = 1
+rMax.Text               = "1000"
+rMax.TextColor3         = TXTDIM
+rMax.Font               = Enum.Font.Gotham
+rMax.TextSize           = 10
+rMax.TextXAlignment     = Enum.TextXAlignment.Right
+rMax.Parent             = rangeRow
 
--- Slider drag logic
-local dragging = false
-sliderFrame.InputBegan:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-    end
-end)
-sliderFrame.InputEnded:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-    end
-end)
-UserInputService.InputChanged:Connect(function(inp)
-    if dragging and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-        local trackAbs   = sliderTrack.AbsolutePosition
-        local trackSize  = sliderTrack.AbsoluteSize
-        local mouseX     = inp.Position.X
-        local ratio      = math.clamp((mouseX - trackAbs.X) / trackSize.X, 0, 1)
-        Config.Power     = math.floor(ratio * 1000)
-        powerDisplay.Text = tostring(Config.Power)
-        sliderFill.Size  = UDim2.new(ratio, 0, 1, 0)
-        sliderKnob.Position = UDim2.new(ratio, -7, 0.5, -7)
-    end
-end)
-
--- manual input row
+-- manual input
 local inputRow = Instance.new("Frame")
-inputRow.Size               = UDim2.new(1, 0, 0, 30)
+inputRow.Size           = UDim2.new(1,0,0,30)
 inputRow.BackgroundTransparency = 1
-inputRow.LayoutOrder        = 5
-inputRow.Parent             = Sec2
+inputRow.LayoutOrder    = 5
+inputRow.Parent         = s2
 
 local inputBox = Instance.new("TextBox")
-inputBox.Size               = UDim2.new(1, -70, 1, 0)
-inputBox.BackgroundColor3   = C.ToggleBG
-inputBox.Text               = tostring(Config.Power)
-inputBox.TextColor3         = C.Text
-inputBox.Font               = Enum.Font.Gotham
-inputBox.TextSize           = 13
-inputBox.PlaceholderText    = "ketik power..."
-inputBox.PlaceholderColor3  = C.TextDim
-inputBox.ClearTextOnFocus   = false
-inputBox.Parent             = inputRow
-MakeCorner(inputBox, 6)
-MakeStroke(inputBox, C.Border, 1)
+inputBox.Size           = UDim2.new(1,-68,1,0)
+inputBox.BackgroundColor3 = ROWBG
+inputBox.Text           = tostring(Cfg.Power)
+inputBox.TextColor3     = TXT
+inputBox.Font           = Enum.Font.Gotham
+inputBox.TextSize       = 13
+inputBox.PlaceholderText= "ketik power..."
+inputBox.PlaceholderColor3 = TXTDIM
+inputBox.ClearTextOnFocus = false
+inputBox.Parent         = inputRow
+corner(inputBox, 6)
+stroke(inputBox, BORDER, 1)
 
-local applyBtn = Instance.new("TextButton")
-applyBtn.Size               = UDim2.new(0, 60, 1, 0)
-applyBtn.Position           = UDim2.new(1, -60, 0, 0)
-applyBtn.BackgroundColor3   = C.Accent
-applyBtn.Text               = "SET"
-applyBtn.TextColor3         = C.White
-applyBtn.Font               = Enum.Font.GothamBold
-applyBtn.TextSize           = 12
-applyBtn.AutoButtonColor    = false
-applyBtn.Parent             = inputRow
-MakeCorner(applyBtn, 6)
+local setBtn = Instance.new("TextButton")
+setBtn.Size             = UDim2.new(0,60,1,0)
+setBtn.Position         = UDim2.new(1,-60,0,0)
+setBtn.BackgroundColor3 = ACC
+setBtn.Text             = "SET"
+setBtn.TextColor3       = WHITE
+setBtn.Font             = Enum.Font.GothamBold
+setBtn.TextSize         = 12
+setBtn.AutoButtonColor  = false
+setBtn.Parent           = inputRow
+corner(setBtn, 6)
 
-applyBtn.MouseButton1Click:Connect(function()
-    local v = tonumber(inputBox.Text)
-    if v then
-        Config.Power = math.clamp(v, 0, 9999)
-        powerDisplay.Text = tostring(Config.Power)
-        local ratio = Config.Power / 1000
-        sliderFill.Size = UDim2.new(math.clamp(ratio, 0, 1), 0, 1, 0)
-        sliderKnob.Position = UDim2.new(math.clamp(ratio, 0, 1), -7, 0.5, -7)
+local function applyPower(v)
+    v = math.clamp(tonumber(v) or Cfg.Power, 0, 9999)
+    Cfg.Power = v
+    powerNum.Text = tostring(v)
+    inputBox.Text = tostring(v)
+    local r = math.clamp(v/1000, 0, 1)
+    fill.Size = UDim2.new(r, 0, 1, 0)
+    sKnob.Position = UDim2.new(r, -7, 0.5, -7)
+end
+
+setBtn.MouseButton1Click:Connect(function()
+    applyPower(inputBox.Text)
+end)
+inputBox.FocusLost:Connect(function(enter)
+    if enter then applyPower(inputBox.Text) end
+end)
+
+-- slider drag
+local sDrag = false
+sliderWrap.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        sDrag = true
+    end
+end)
+sliderWrap.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        sDrag = false
+    end
+end)
+UserInputService.InputChanged:Connect(function(i)
+    if sDrag and (
+        i.UserInputType == Enum.UserInputType.MouseMovement
+        or i.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local abs = track.AbsolutePosition
+        local sz  = track.AbsoluteSize
+        local ratio = math.clamp((i.Position.X - abs.X) / sz.X, 0, 1)
+        applyPower(math.floor(ratio * 1000))
     end
 end)
 
 -- ============================================================
--- SECTION 3: OPTIONS (Fling Part toggle)
+-- SECTION 3 — OPTIONS
 -- ============================================================
-local Sec3 = MakeSection(Content, "Options", 5)
+local s3 = section("Options", 3)
 
-local optTitle = Instance.new("TextLabel")
-optTitle.Size                   = UDim2.new(1, 0, 0, 18)
-optTitle.BackgroundTransparency = 1
-optTitle.Text                   = "OPTIONS"
-optTitle.TextColor3             = C.TextDim
-optTitle.Font                   = Enum.Font.GothamBold
-optTitle.TextSize               = 10
-optTitle.TextXAlignment         = Enum.TextXAlignment.Left
-optTitle.LayoutOrder            = 1
-optTitle.Parent                 = Sec3
+lbl(s3, "OPTIONS", 10, TXTDIM, Enum.Font.GothamBold, Enum.TextXAlignment.Left, 1)
 
-MakeTogglePill(Sec3, "Fling Part Juga", false, 2, function(v)
-    Config.FlingPart = v
+pillToggle(s3, "Fling Part Juga", false, 2, function(v)
+    Cfg.FlingPart = v
 end)
 
 -- ============================================================
--- SECTION 4: PLAYER LIST
+-- SECTION 4 — PLAYER LIST
 -- ============================================================
-local Sec4 = MakeSection(Content, "PlayerList", 7)
+local s4 = section("Players", 4)
 
-local plTitle = Instance.new("TextLabel")
-plTitle.Size                    = UDim2.new(1, 0, 0, 18)
-plTitle.BackgroundTransparency  = 1
-plTitle.Text                    = "PLAYER LIST"
-plTitle.TextColor3              = C.TextDim
-plTitle.Font                    = Enum.Font.GothamBold
-plTitle.TextSize                = 10
-plTitle.TextXAlignment          = Enum.TextXAlignment.Left
-plTitle.LayoutOrder             = 1
-plTitle.Parent                  = Sec4
+lbl(s4, "PLAYER LIST", 10, TXTDIM, Enum.Font.GothamBold, Enum.TextXAlignment.Left, 1)
 
--- refresh button
 local refreshBtn = Instance.new("TextButton")
-refreshBtn.Size             = UDim2.new(1, 0, 0, 26)
-refreshBtn.BackgroundColor3 = C.ToggleBG
-refreshBtn.Text             = "⟳  REFRESH LIST"
-refreshBtn.TextColor3       = C.TextDim
-refreshBtn.Font             = Enum.Font.GothamBold
-refreshBtn.TextSize         = 11
-refreshBtn.AutoButtonColor  = false
-refreshBtn.LayoutOrder      = 2
-refreshBtn.Parent           = Sec4
-MakeCorner(refreshBtn, 6)
+refreshBtn.Size         = UDim2.new(1,0,0,26)
+refreshBtn.BackgroundColor3 = ROWBG
+refreshBtn.Text         = "⟳  REFRESH"
+refreshBtn.TextColor3   = TXTDIM
+refreshBtn.Font         = Enum.Font.GothamBold
+refreshBtn.TextSize     = 11
+refreshBtn.AutoButtonColor = false
+refreshBtn.LayoutOrder  = 2
+refreshBtn.Parent       = s4
+corner(refreshBtn, 6)
 
--- player list scroll
-local PlayerListFrame = Instance.new("ScrollingFrame")
-PlayerListFrame.Name                        = "PlayerList"
-PlayerListFrame.Size                        = UDim2.new(1, 0, 0, 0)
-PlayerListFrame.AutomaticSize               = Enum.AutomaticSize.Y
-PlayerListFrame.BackgroundColor3            = C.ToggleBG
-PlayerListFrame.BorderSizePixel             = 0
-PlayerListFrame.ScrollBarThickness          = 2
-PlayerListFrame.ScrollBarImageColor3        = C.Accent
-PlayerListFrame.CanvasSize                  = UDim2.new(0, 0, 0, 0)
-PlayerListFrame.AutomaticCanvasSize         = Enum.AutomaticSize.Y
-PlayerListFrame.LayoutOrder                 = 3
-PlayerListFrame.ClipsDescendants            = true
-PlayerListFrame.Parent                      = Sec4
-MakeCorner(PlayerListFrame, 6)
-MakePadding(PlayerListFrame, 4, 4, 4, 4)
+local pListScroll = Instance.new("ScrollingFrame")
+pListScroll.Size                    = UDim2.new(1,0,0,120)
+pListScroll.BackgroundColor3        = ROWBG
+pListScroll.BorderSizePixel         = 0
+pListScroll.ScrollBarThickness      = 2
+pListScroll.ScrollBarImageColor3    = ACC
+pListScroll.CanvasSize              = UDim2.new(0,0,0,0)
+pListScroll.AutomaticCanvasSize     = Enum.AutomaticSize.Y
+pListScroll.LayoutOrder             = 3
+pListScroll.Parent                  = s4
+corner(pListScroll, 6)
+pad(pListScroll, 4,4,4,4)
+listLayout(pListScroll, 2)
 
-local PlayerListLayout = Instance.new("UIListLayout")
-PlayerListLayout.SortOrder  = Enum.SortOrder.LayoutOrder
-PlayerListLayout.Padding    = UDim.new(0, 2)
-PlayerListLayout.Parent     = PlayerListFrame
+local selLbl = Instance.new("TextLabel")
+selLbl.Size             = UDim2.new(1,0,0,18)
+selLbl.BackgroundTransparency = 1
+selLbl.Text             = "Target: belum dipilih"
+selLbl.TextColor3       = TXTDIM
+selLbl.Font             = Enum.Font.Gotham
+selLbl.TextSize         = 11
+selLbl.TextXAlignment   = Enum.TextXAlignment.Left
+selLbl.LayoutOrder      = 4
+selLbl.Parent           = s4
 
--- selected indicator label
-local selectedLbl = Instance.new("TextLabel")
-selectedLbl.Size                    = UDim2.new(1, 0, 0, 20)
-selectedLbl.BackgroundTransparency  = 1
-selectedLbl.Text                    = "Target: Belum dipilih"
-selectedLbl.TextColor3              = C.TextDim
-selectedLbl.Font                    = Enum.Font.Gotham
-selectedLbl.TextSize                = 11
-selectedLbl.TextXAlignment          = Enum.TextXAlignment.Left
-selectedLbl.LayoutOrder             = 4
-selectedLbl.Parent                  = Sec4
-
--- populate player list
-local function PopulatePlayers()
-    for _, c in ipairs(PlayerListFrame:GetChildren()) do
-        if c:IsA("Frame") or c:IsA("TextButton") then c:Destroy() end
+-- populate
+local function populate()
+    for _, c in ipairs(pListScroll:GetChildren()) do
+        if not c:IsA("UIListLayout") and not c:IsA("UIPadding") then
+            c:Destroy()
+        end
     end
 
     local idx = 0
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer then
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP then
             idx = idx + 1
             local row = Instance.new("Frame")
-            row.Name                = player.Name
-            row.Size                = UDim2.new(1, 0, 0, 30)
-            row.BackgroundColor3    = C.RowHover
-            row.BorderSizePixel     = 0
-            row.LayoutOrder         = idx
-            row.Parent              = PlayerListFrame
-            MakeCorner(row, 5)
+            row.Name            = p.Name
+            row.Size            = UDim2.new(1,0,0,30)
+            row.BackgroundColor3= Color3.fromRGB(28,28,46)
+            row.BorderSizePixel = 0
+            row.LayoutOrder     = idx
+            row.Parent          = pListScroll
+            corner(row, 5)
 
-            -- avatar dot
             local dot = Instance.new("Frame")
-            dot.Size                = UDim2.new(0, 8, 0, 8)
-            dot.Position            = UDim2.new(0, 8, 0.5, -4)
-            dot.BackgroundColor3    = C.Accent
-            dot.BorderSizePixel     = 0
-            dot.Parent              = row
-            MakeCorner(dot, 4)
+            dot.Size            = UDim2.new(0,7,0,7)
+            dot.Position        = UDim2.new(0,8,0.5,-3.5)
+            dot.BackgroundColor3= ACC
+            dot.BorderSizePixel = 0
+            dot.Parent          = row
+            corner(dot, 4)
 
             local nameLbl = Instance.new("TextLabel")
-            nameLbl.Size                    = UDim2.new(1, -50, 1, 0)
-            nameLbl.Position                = UDim2.new(0, 24, 0, 0)
-            nameLbl.BackgroundTransparency  = 1
-            nameLbl.Text                    = player.Name
-            nameLbl.TextColor3              = C.Text
-            nameLbl.Font                    = Enum.Font.Gotham
-            nameLbl.TextSize                = 12
-            nameLbl.TextXAlignment          = Enum.TextXAlignment.Left
-            nameLbl.Parent                  = row
+            nameLbl.Size        = UDim2.new(1,-52,1,0)
+            nameLbl.Position    = UDim2.new(0,22,0,0)
+            nameLbl.BackgroundTransparency = 1
+            nameLbl.Text        = p.Name
+            nameLbl.TextColor3  = TXT
+            nameLbl.Font        = Enum.Font.Gotham
+            nameLbl.TextSize    = 12
+            nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+            nameLbl.Parent      = row
 
-            local selectBtn = Instance.new("TextButton")
-            selectBtn.Size              = UDim2.new(0, 40, 0, 20)
-            selectBtn.Position          = UDim2.new(1, -44, 0.5, -10)
-            selectBtn.BackgroundColor3  = C.AccentDim
-            selectBtn.Text              = "FLING"
-            selectBtn.TextColor3        = C.White
-            selectBtn.Font              = Enum.Font.GothamBold
-            selectBtn.TextSize          = 10
-            selectBtn.AutoButtonColor   = false
-            selectBtn.Parent            = row
-            MakeCorner(selectBtn, 4)
+            local selBtn = Instance.new("TextButton")
+            selBtn.Size         = UDim2.new(0,38,0,20)
+            selBtn.Position     = UDim2.new(1,-42,0.5,-10)
+            selBtn.BackgroundColor3 = ACCDIM
+            selBtn.Text         = "FLING"
+            selBtn.TextColor3   = WHITE
+            selBtn.Font         = Enum.Font.GothamBold
+            selBtn.TextSize     = 10
+            selBtn.AutoButtonColor = false
+            selBtn.Parent       = row
+            corner(selBtn, 4)
 
-            selectBtn.MouseButton1Click:Connect(function()
-                -- clear all
-                for _, r in ipairs(PlayerListFrame:GetChildren()) do
+            selBtn.MouseButton1Click:Connect(function()
+                -- reset semua row
+                for _, r in ipairs(pListScroll:GetChildren()) do
                     if r:IsA("Frame") then
-                        r.BackgroundColor3 = C.RowHover
-                        local d = r:FindFirstChild("SelDot")
-                        if d then d:Destroy() end
+                        r.BackgroundColor3 = Color3.fromRGB(28,28,46)
                         local sb = r:FindFirstChildWhichIsA("TextButton")
-                        if sb then sb.BackgroundColor3 = C.AccentDim end
+                        if sb then sb.BackgroundColor3 = ACCDIM end
+                        local dd = r:FindFirstChild("SelDot")
+                        if dd then dd:Destroy() end
                     end
                 end
 
-                Config.TargetPlayer = player.Name
-                selectedLbl.Text = "Target: " .. player.Name
-                row.BackgroundColor3 = Color3.fromRGB(40, 25, 70)
-                selectBtn.BackgroundColor3 = C.Accent
+                Cfg.Target = p.Name
+                selLbl.Text = "Target: " .. p.Name
+                row.BackgroundColor3 = Color3.fromRGB(38,22,68)
+                selBtn.BackgroundColor3 = ACC
 
-                -- sel dot
-                local selDot = Instance.new("Frame")
-                selDot.Name             = "SelDot"
-                selDot.Size             = UDim2.new(0, 8, 0, 8)
-                selDot.Position         = UDim2.new(0, 8, 0.5, -4)
-                selDot.BackgroundColor3 = C.Green
-                selDot.BorderSizePixel  = 0
-                selDot.Parent           = row
-                MakeCorner(selDot, 4)
+                local sd = Instance.new("Frame")
+                sd.Name             = "SelDot"
+                sd.Size             = UDim2.new(0,7,0,7)
+                sd.Position         = UDim2.new(0,8,0.5,-3.5)
+                sd.BackgroundColor3 = GREEN
+                sd.BorderSizePixel  = 0
+                sd.Parent           = row
+                corner(sd, 4)
             end)
         end
     end
 
     if idx == 0 then
-        local emptyLbl = Instance.new("TextLabel")
-        emptyLbl.Size                   = UDim2.new(1, 0, 0, 30)
-        emptyLbl.BackgroundTransparency = 1
-        emptyLbl.Text                   = "Tidak ada player lain"
-        emptyLbl.TextColor3             = C.TextDim
-        emptyLbl.Font                   = Enum.Font.Gotham
-        emptyLbl.TextSize               = 12
-        emptyLbl.LayoutOrder            = 1
-        emptyLbl.Parent                 = PlayerListFrame
+        local e = Instance.new("TextLabel")
+        e.Size              = UDim2.new(1,0,0,30)
+        e.BackgroundTransparency = 1
+        e.Text              = "Tidak ada player lain"
+        e.TextColor3        = TXTDIM
+        e.Font              = Enum.Font.Gotham
+        e.TextSize          = 12
+        e.LayoutOrder       = 1
+        e.Parent            = pListScroll
     end
 end
 
-refreshBtn.MouseButton1Click:Connect(PopulatePlayers)
-Players.PlayerAdded:Connect(function() if Config.AutoRefresh then PopulatePlayers() end end)
+refreshBtn.MouseButton1Click:Connect(populate)
+Players.PlayerAdded:Connect(populate)
 Players.PlayerRemoving:Connect(function(p)
-    if Config.AutoRefresh then
-        PopulatePlayers()
-        if Config.TargetPlayer == p.Name then
-            Config.TargetPlayer = nil
-            selectedLbl.Text = "Target: Belum dipilih"
-            StopFling()
-            Config.FlingEnabled = false
-            masterPillBG.BackgroundColor3 = Color3.fromRGB(50, 50, 70)
-            masterKnob.Position = UDim2.new(0, 3, 0.5, -8)
-        end
+    task.wait(0.1)
+    populate()
+    if Cfg.Target == p.Name then
+        Cfg.Target = nil
+        selLbl.Text = "Target: belum dipilih"
+        stopFling()
+        Cfg.FlingOn = false
+        mPillBG.BackgroundColor3 = PILLOFF
+        mKnob.Position = UDim2.new(0,3,0.5,-7)
     end
 end)
 
-PopulatePlayers()
+populate()
 
 -- ============================================================
--- TOGGLE OPEN/CLOSE
+-- OPEN / CLOSE LOGIC
 -- ============================================================
-local UIOpen = false
+local uiOpen = false
 
-local function SetUIVisible(v)
-    UIOpen = v
+local function setOpen(v)
+    uiOpen = v
+    win.Visible = true
     if v then
-        MainFrame.Visible = true
-        Shadow.Visible = true
-        MainFrame.Size = UDim2.new(0, 0, 0, 420)
-        Shadow.Size = UDim2.new(0, 0, 0, 430)
-        TweenService:Create(MainFrame, TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-            Size = UDim2.new(0, 310, 0, 420)
-        }):Play()
-        TweenService:Create(Shadow, TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-            Size = UDim2.new(0, 320, 0, 430)
+        win.Size = UDim2.new(0,0,0,430)
+        TweenService:Create(win, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+            Size = UDim2.new(0,308,0,430)
         }):Play()
     else
-        TweenService:Create(MainFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-            Size = UDim2.new(0, 0, 0, 420)
+        TweenService:Create(win, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
+            Size = UDim2.new(0,0,0,430)
         }):Play()
-        TweenService:Create(Shadow, TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-            Size = UDim2.new(0, 0, 0, 430)
-        }):Play()
-        task.delay(0.22, function()
-            MainFrame.Visible = false
-            Shadow.Visible = false
-        end)
+        task.delay(0.2, function() win.Visible = false end)
     end
 end
 
-ToggleBtn.MouseButton1Click:Connect(function()
-    SetUIVisible(not UIOpen)
-end)
-CloseBtn.MouseButton1Click:Connect(function()
-    SetUIVisible(false)
-end)
+toggleBtn.MouseButton1Click:Connect(function() setOpen(not uiOpen) end)
+closeBtn.MouseButton1Click:Connect(function() setOpen(false) end)
 
--- hover toggle btn
-ToggleBtn.MouseEnter:Connect(function()
-    TweenService:Create(ToggleBtn, TweenInfo.new(0.15), {BackgroundColor3 = C.AccentGlow}):Play()
+-- hover effects
+toggleBtn.MouseEnter:Connect(function()
+    TweenService:Create(toggleBtn, TweenInfo.new(0.12), {BackgroundColor3 = ACCGLOW}):Play()
 end)
-ToggleBtn.MouseLeave:Connect(function()
-    TweenService:Create(ToggleBtn, TweenInfo.new(0.15), {BackgroundColor3 = C.Accent}):Play()
+toggleBtn.MouseLeave:Connect(function()
+    TweenService:Create(toggleBtn, TweenInfo.new(0.12), {BackgroundColor3 = ACC}):Play()
 end)
-
--- hover close btn
-CloseBtn.MouseEnter:Connect(function()
-    TweenService:Create(CloseBtn, TweenInfo.new(0.1), {BackgroundColor3 = C.Red}):Play()
+closeBtn.MouseEnter:Connect(function()
+    TweenService:Create(closeBtn, TweenInfo.new(0.1), {BackgroundColor3 = RED}):Play()
 end)
-CloseBtn.MouseLeave:Connect(function()
-    TweenService:Create(CloseBtn, TweenInfo.new(0.1), {BackgroundColor3 = Color3.fromRGB(50, 25, 60)}):Play()
+closeBtn.MouseLeave:Connect(function()
+    TweenService:Create(closeBtn, TweenInfo.new(0.1), {BackgroundColor3 = Color3.fromRGB(50,25,65)}):Play()
 end)
-
--- hover apply
-applyBtn.MouseEnter:Connect(function()
-    TweenService:Create(applyBtn, TweenInfo.new(0.1), {BackgroundColor3 = C.AccentGlow}):Play()
+setBtn.MouseEnter:Connect(function()
+    TweenService:Create(setBtn, TweenInfo.new(0.1), {BackgroundColor3 = ACCGLOW}):Play()
 end)
-applyBtn.MouseLeave:Connect(function()
-    TweenService:Create(applyBtn, TweenInfo.new(0.1), {BackgroundColor3 = C.Accent}):Play()
+setBtn.MouseLeave:Connect(function()
+    TweenService:Create(setBtn, TweenInfo.new(0.1), {BackgroundColor3 = ACC}):Play()
 end)
-
-Shadow.Visible = false
 
 -- ============================================================
--- DRAG MAIN FRAME
+-- DRAG TOGGLE BUTTON
 -- ============================================================
-local dragToggle, dragStart, startPos
+local dragActive, dragStart, dragStartPos = false, nil, nil
 
-ToggleBtn.InputBegan:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-        dragToggle = true
-        dragStart  = inp.Position
-        startPos   = ToggleBtn.Position
+toggleBtn.InputBegan:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        dragActive   = true
+        dragStart    = i.Position
+        dragStartPos = toggleBtn.AbsolutePosition.Y
     end
 end)
-ToggleBtn.InputEnded:Connect(function(inp)
-    if inp.UserInputType == Enum.UserInputType.MouseButton1 or inp.UserInputType == Enum.UserInputType.Touch then
-        dragToggle = false
+UserInputService.InputEnded:Connect(function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+    or i.UserInputType == Enum.UserInputType.Touch then
+        dragActive = false
     end
 end)
-UserInputService.InputChanged:Connect(function(inp)
-    if dragToggle and (inp.UserInputType == Enum.UserInputType.MouseMovement or inp.UserInputType == Enum.UserInputType.Touch) then
-        local delta = inp.Position - dragStart
-        local newY = startPos.Y.Scale
-        local newYOffset = startPos.Y.Offset + delta.Y
-        ToggleBtn.Position = UDim2.new(0, 0, newY, newYOffset)
-        MainFrame.Position = UDim2.new(0, 44, newY, newYOffset - 210 + (startPos.Y.Offset - newYOffset) * 0 )
-        -- sync posisi main frame ke toggle
-        local toggleAbsY = ToggleBtn.AbsolutePosition.Y
-        local toggleAbsH = ToggleBtn.AbsoluteSize.Y
-        local centerY = toggleAbsY + toggleAbsH / 2
-        local vpH = ScreenGui.AbsoluteSize.Y
-        MainFrame.Position = UDim2.new(0, 44, 0, centerY - 210)
-        Shadow.Position    = UDim2.new(0, 39, 0, centerY - 215)
+UserInputService.InputChanged:Connect(function(i)
+    if dragActive and (
+        i.UserInputType == Enum.UserInputType.MouseMovement
+        or i.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local vpH   = gui.AbsoluteSize.Y
+        local delta = i.Position.Y - dragStart.Y
+        local newY  = math.clamp(dragStartPos + delta, 0, vpH - 96)
+        toggleBtn.Position = UDim2.new(0, 0, 0, newY)
+        win.Position       = UDim2.new(0, 42, 0, newY + 48 - 215)
     end
 end)
 
-print("[WLEO x NEKO] Delta Fling loaded. Toggle di kiri layar.")
+print("[WLEO x NEKO] Fling v2 loaded ✓")
