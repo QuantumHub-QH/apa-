@@ -578,18 +578,8 @@ modeDescLbl.TextXAlignment = Enum.TextXAlignment.Left
 modeDescLbl.LayoutOrder = 1
 modeDescLbl.Parent = s2
 
-local modeGrid = Instance.new("Frame")
-modeGrid.Size = UDim2.new(1,0,0,88)
-modeGrid.BackgroundTransparency = 1
-modeGrid.LayoutOrder = 2
-modeGrid.Parent = s2
-
-local gridLayout = Instance.new("UIGridLayout")
-gridLayout.CellSize = UDim2.new(0.5,-4,0,38)
-gridLayout.CellPaddingSize = UDim2.new(0,4,0,4)
-gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
-gridLayout.Parent = modeGrid
-
+-- mode grid: 2 baris manual, tiap baris pake HorizontalList
+-- row1: Normal, Brutal, Spin  |  row2: Spread, Chaos
 local MODES = {"Normal","Brutal","Spin","Spread","Chaos"}
 local modeBtns = {}
 
@@ -609,9 +599,48 @@ local function selectMode(name)
     end
 end
 
+local modeGrid = Instance.new("Frame")
+modeGrid.Size = UDim2.new(1,0,0,84)
+modeGrid.BackgroundTransparency = 1
+modeGrid.LayoutOrder = 2
+modeGrid.Parent = s2
+mkList(modeGrid, 4)
+
+-- baris 1: 3 tombol (Normal, Brutal, Spin)
+local mRow1 = Instance.new("Frame")
+mRow1.Size = UDim2.new(1,0,0,38)
+mRow1.BackgroundTransparency = 1
+mRow1.LayoutOrder = 1
+mRow1.Parent = modeGrid
+local mR1L = Instance.new("UIListLayout")
+mR1L.FillDirection = Enum.FillDirection.Horizontal
+mR1L.SortOrder = Enum.SortOrder.LayoutOrder
+mR1L.Padding = UDim.new(0,4)
+mR1L.Parent = mRow1
+
+-- baris 2: 2 tombol (Spread, Chaos)
+local mRow2 = Instance.new("Frame")
+mRow2.Size = UDim2.new(1,0,0,38)
+mRow2.BackgroundTransparency = 1
+mRow2.LayoutOrder = 2
+mRow2.Parent = modeGrid
+local mR2L = Instance.new("UIListLayout")
+mR2L.FillDirection = Enum.FillDirection.Horizontal
+mR2L.SortOrder = Enum.SortOrder.LayoutOrder
+mR2L.Padding = UDim.new(0,4)
+mR2L.Parent = mRow2
+
+local modeRows = {mRow1, mRow1, mRow1, mRow2, mRow2}
+-- lebar: row1 tiap btn 1/3, row2 tiap btn 1/2
+local modeBtnW = {
+    UDim2.new(1/3,-3,1,0), UDim2.new(1/3,-3,1,0), UDim2.new(1/3,-3,1,0),
+    UDim2.new(0.5,-2,1,0), UDim2.new(0.5,-2,1,0),
+}
+
 for i, modeName in ipairs(MODES) do
     local mb = Instance.new("TextButton")
     mb.Name = modeName
+    mb.Size = modeBtnW[i]
     mb.BackgroundColor3 = modeName == Cfg.Mode and MODE_COLOR[modeName] or C.row
     mb.Text = modeName
     mb.TextColor3 = modeName == Cfg.Mode and C.white or C.dim
@@ -619,7 +648,7 @@ for i, modeName in ipairs(MODES) do
     mb.TextSize = 13
     mb.AutoButtonColor = false
     mb.LayoutOrder = i
-    mb.Parent = modeGrid
+    mb.Parent = modeRows[i]
     mkCorner(mb, 8)
     modeBtns[modeName] = mb
     mb.MouseButton1Click:Connect(function() selectMode(modeName) end)
