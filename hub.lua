@@ -1,7 +1,8 @@
--- // WLEO x NEKO | Laser Glitch v1
--- // CFrame stretch manipulation — keliatan aneh + lag di orang lain
--- // Mode: Normal, Brutal, Spin, Spread, Chaos
--- // Execute langsung
+-- ============================================================
+--  WLEO x NEKO  |  Laser Glitch v2
+--  CFrame stretch manipulation — 5 mode
+--  Fix: toggle btn, drag, window open, UI redesign
+-- ============================================================
 
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
@@ -12,28 +13,26 @@ local LP = Players.LocalPlayer
 repeat task.wait() until LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
 
 -- ============================================================
--- STATE
+-- CONFIG
 -- ============================================================
 local Cfg = {
-    Active  = false,
-    Mode    = "Normal",   -- Normal | Brutal | Spin | Spread | Chaos
-    Scale   = 15,         -- seberapa panjang stretch
-    Speed   = 1,          -- kecepatan animasi
+    Active = false,
+    Mode   = "Normal",
+    Scale  = 15,
+    Speed  = 1,
 }
 
 local LaserConn = nil
 local tick0     = tick()
 
--- bagian tubuh yang di-stretch
 local LIMBS = {
-    "LeftUpperArm", "LeftLowerArm", "LeftHand",
-    "RightUpperArm", "RightLowerArm", "RightHand",
-    "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
-    "RightUpperLeg", "RightLowerLeg", "RightFoot",
-    "UpperTorso", "LowerTorso", "Head",
+    "LeftUpperArm","LeftLowerArm","LeftHand",
+    "RightUpperArm","RightLowerArm","RightHand",
+    "LeftUpperLeg","LeftLowerLeg","LeftFoot",
+    "RightUpperLeg","RightLowerLeg","RightFoot",
+    "UpperTorso","LowerTorso","Head",
 }
 
--- simpan CFrame asli
 local origCF = {}
 
 local function saveOriginals()
@@ -60,107 +59,87 @@ end
 -- ============================================================
 -- MODE ENGINES
 -- ============================================================
-
--- helper: stretch satu part ke arah tertentu sebesar scale
-local function stretchPart(part, dir, scale, rot)
-    if not part then return end
-    local base = part.CFrame
-    local offset = dir * scale * math.abs(math.sin(tick() * Cfg.Speed * 2 + math.random()))
-    part.CFrame = CFrame.new(base.Position + offset) * (rot or CFrame.Angles(0,0,0))
-end
-
 local function modeNormal(char, t)
-    -- semua limb memanjang ke atas bawah bergantian
     for i, name in ipairs(LIMBS) do
         local part = char:FindFirstChild(name)
         if part then
-            local phase = (i / #LIMBS) * math.pi * 2
-            local offset = Vector3.new(0, math.sin(t * 3 + phase) * Cfg.Scale, 0)
-            part.CFrame = part.CFrame + offset
+            local phase  = (i / #LIMBS) * math.pi * 2
+            local offset = Vector3.new(0, math.sin(t * 3 * Cfg.Speed + phase) * Cfg.Scale, 0)
+            part.CFrame  = part.CFrame + offset
         end
     end
 end
 
-local function modeBrutal(char, t)
-    -- stretch maksimal ke segala arah random tiap frame
+local function modeBrutal(char, _t)
     for _, name in ipairs(LIMBS) do
         local part = char:FindFirstChild(name)
         if part then
             local offset = Vector3.new(
-                (math.random() - 0.5) * Cfg.Scale * 2,
-                (math.random() - 0.5) * Cfg.Scale * 2,
-                (math.random() - 0.5) * Cfg.Scale * 2
+                (math.random()-0.5)*Cfg.Scale*2,
+                (math.random()-0.5)*Cfg.Scale*2,
+                (math.random()-0.5)*Cfg.Scale*2
             )
             part.CFrame = part.CFrame + offset
             part.CFrame = part.CFrame * CFrame.Angles(
-                math.random() * math.pi,
-                math.random() * math.pi,
-                math.random() * math.pi
+                math.random()*math.pi,
+                math.random()*math.pi,
+                math.random()*math.pi
             )
         end
     end
 end
 
 local function modeSpin(char, t)
-    -- semua limb muter ngelilingin center karakter kayak baling-baling
     local root = char:FindFirstChild("HumanoidRootPart")
     if not root then return end
-    local center = root.Position
+    local center    = root.Position
     local spinSpeed = t * Cfg.Speed * 4
-
     for i, name in ipairs(LIMBS) do
         local part = char:FindFirstChild(name)
         if part then
-            local phase = (i / #LIMBS) * math.pi * 2
+            local phase  = (i / #LIMBS) * math.pi * 2
             local radius = Cfg.Scale * 0.8
             local offset = Vector3.new(
-                math.cos(spinSpeed + phase) * radius,
-                math.sin(spinSpeed * 0.5 + phase) * (Cfg.Scale * 0.3),
-                math.sin(spinSpeed + phase) * radius
+                math.cos(spinSpeed+phase)*radius,
+                math.sin(spinSpeed*0.5+phase)*(Cfg.Scale*0.3),
+                math.sin(spinSpeed+phase)*radius
             )
-            part.CFrame = CFrame.new(center + offset) * CFrame.Angles(
-                spinSpeed + phase, spinSpeed * 0.7, 0
-            )
+            part.CFrame = CFrame.new(center+offset)
+                        * CFrame.Angles(spinSpeed+phase, spinSpeed*0.7, 0)
         end
     end
 end
 
+local SPREAD_DIRS = {
+    Vector3.new(1,0,0),  Vector3.new(-1,0,0),
+    Vector3.new(0,1,0),  Vector3.new(0,-1,0),
+    Vector3.new(0,0,1),  Vector3.new(0,0,-1),
+    Vector3.new(1,1,0),  Vector3.new(-1,1,0),
+    Vector3.new(1,-1,0), Vector3.new(-1,-1,0),
+    Vector3.new(1,0,1),  Vector3.new(-1,0,1),
+    Vector3.new(1,0,-1), Vector3.new(-1,0,-1),
+    Vector3.new(0,1,1),
+}
+
 local function modeSpread(char, t)
-    -- tiap limb memanjang ke arah yang berbeda-beda (kayak bintang laut)
     local root = char:FindFirstChild("HumanoidRootPart")
     if not root then return end
     local center = root.Position
-
-    local directions = {
-        Vector3.new(1,0,0), Vector3.new(-1,0,0),
-        Vector3.new(0,1,0), Vector3.new(0,-1,0),
-        Vector3.new(0,0,1), Vector3.new(0,0,-1),
-        Vector3.new(1,1,0), Vector3.new(-1,1,0),
-        Vector3.new(1,-1,0),Vector3.new(-1,-1,0),
-        Vector3.new(1,0,1), Vector3.new(-1,0,1),
-        Vector3.new(1,0,-1),Vector3.new(-1,0,-1),
-        Vector3.new(0,1,1),
-    }
-
     for i, name in ipairs(LIMBS) do
         local part = char:FindFirstChild(name)
         if part then
-            local d = directions[i] or Vector3.new(1,0,0)
-            local pulse = math.abs(math.sin(t * Cfg.Speed * 2 + i)) * Cfg.Scale
-            part.CFrame = CFrame.new(center + d * pulse)
+            local d     = SPREAD_DIRS[i] or Vector3.new(1,0,0)
+            local pulse = math.abs(math.sin(t*Cfg.Speed*2+i))*Cfg.Scale
+            part.CFrame = CFrame.new(center + d*pulse)
         end
     end
 end
 
 local function modeChaos(char, t)
-    -- gabungan semua mode, berganti tiap beberapa detik
-    local phase = math.floor(t * 0.5) % 3
-    if phase == 0 then
-        modeBrutal(char, t)
-    elseif phase == 1 then
-        modeSpin(char, t)
-    else
-        modeSpread(char, t)
+    local phase = math.floor(t*0.5) % 3
+    if     phase == 0 then modeBrutal(char, t)
+    elseif phase == 1 then modeSpin(char, t)
+    else                   modeSpread(char, t)
     end
 end
 
@@ -170,23 +149,19 @@ end
 local function startLaser()
     if LaserConn then LaserConn:Disconnect() end
     saveOriginals()
-
-    -- bypass physics sim agar CFrame bisa diset tiap frame
-    pcall(function() sethiddenproperty(LP, "SimulationRadius", math.huge) end)
+    pcall(function() sethiddenproperty(LP,"SimulationRadius",math.huge) end)
     pcall(function() LP.SimulationRadius = math.huge end)
 
     LaserConn = RunService.RenderStepped:Connect(function()
+        if not Cfg.Active then return end
         local char = LP.Character
         if not char then return end
-        if not Cfg.Active then return end
-
         local t = tick() - tick0
-
-        if Cfg.Mode == "Normal"  then modeNormal(char, t)
-        elseif Cfg.Mode == "Brutal"  then modeBrutal(char, t)
-        elseif Cfg.Mode == "Spin"    then modeSpin(char, t)
-        elseif Cfg.Mode == "Spread"  then modeSpread(char, t)
-        elseif Cfg.Mode == "Chaos"   then modeChaos(char, t)
+        if     Cfg.Mode == "Normal" then modeNormal(char,t)
+        elseif Cfg.Mode == "Brutal" then modeBrutal(char,t)
+        elseif Cfg.Mode == "Spin"   then modeSpin(char,t)
+        elseif Cfg.Mode == "Spread" then modeSpread(char,t)
+        elseif Cfg.Mode == "Chaos"  then modeChaos(char,t)
         end
     end)
 end
@@ -204,226 +179,410 @@ LP.CharacterAdded:Connect(function()
 end)
 
 -- ============================================================
--- GUI
+-- GUI HELPERS
 -- ============================================================
 local gui
 do
     local ok, cg = pcall(function() return game:GetService("CoreGui") end)
+    local old
     if ok and cg then
-        local old = cg:FindFirstChild("NekoLaser")
+        old = cg:FindFirstChild("NekoLaser_v2")
         if old then old:Destroy() end
         gui = Instance.new("ScreenGui")
-        gui.Name = "NekoLaser"; gui.ResetOnSpawn = false
+        gui.Name = "NekoLaser_v2"
+        gui.ResetOnSpawn = false
         gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        gui.IgnoreGuiInset = true; gui.Parent = cg
+        gui.IgnoreGuiInset = true
+        gui.Parent = cg
     else
-        local old = LP.PlayerGui:FindFirstChild("NekoLaser")
+        old = LP.PlayerGui:FindFirstChild("NekoLaser_v2")
         if old then old:Destroy() end
         gui = Instance.new("ScreenGui")
-        gui.Name = "NekoLaser"; gui.ResetOnSpawn = false
+        gui.Name = "NekoLaser_v2"
+        gui.ResetOnSpawn = false
         gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        gui.IgnoreGuiInset = true; gui.Parent = LP.PlayerGui
+        gui.IgnoreGuiInset = true
+        gui.Parent = LP.PlayerGui
     end
 end
 
-local function corner(o,r) local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,r or 8);c.Parent=o end
-local function stroke(o,col,th) local s=Instance.new("UIStroke");s.Color=col or Color3.fromRGB(60,60,90);s.Thickness=th or 1;s.Parent=o end
-local function pad(o,t,r,b,l)
-    local p=Instance.new("UIPadding")
-    p.PaddingTop=UDim.new(0,t or 8);p.PaddingRight=UDim.new(0,r or 8)
-    p.PaddingBottom=UDim.new(0,b or 8);p.PaddingLeft=UDim.new(0,l or 8);p.Parent=o
-end
-local function ll(o,px)
-    local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder
-    l.Padding=UDim.new(0,px or 0);l.Parent=o;return l
+local function mkCorner(parent, rad)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, rad or 8)
+    c.Parent = parent
 end
 
-local BG      = Color3.fromRGB(12,12,20)
-local PANEL   = Color3.fromRGB(20,20,32)
-local ACC     = Color3.fromRGB(110,75,240)
-local ACCGLOW = Color3.fromRGB(160,120,255)
-local TXT     = Color3.fromRGB(225,225,255)
-local TXTDIM  = Color3.fromRGB(120,120,160)
-local GREEN   = Color3.fromRGB(70,210,110)
-local RED     = Color3.fromRGB(215,65,65)
-local ORANGE  = Color3.fromRGB(240,140,50)
-local YELLOW  = Color3.fromRGB(240,210,50)
-local PINK    = Color3.fromRGB(220,80,180)
-local BORDER  = Color3.fromRGB(45,45,75)
-local ROWBG   = Color3.fromRGB(28,28,46)
-local PILLOFF = Color3.fromRGB(45,45,68)
-local WHITE   = Color3.fromRGB(255,255,255)
+local function mkStroke(parent, col, th)
+    local s = Instance.new("UIStroke")
+    s.Color = col or Color3.fromRGB(55,55,85)
+    s.Thickness = th or 1
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = parent
+end
+
+local function mkPad(parent, t2, r, b, l)
+    local p = Instance.new("UIPadding")
+    p.PaddingTop    = UDim.new(0, t2 or 8)
+    p.PaddingRight  = UDim.new(0, r  or 8)
+    p.PaddingBottom = UDim.new(0, b  or 8)
+    p.PaddingLeft   = UDim.new(0, l  or 8)
+    p.Parent = parent
+end
+
+local function mkList(parent, px, dir)
+    local l = Instance.new("UIListLayout")
+    l.SortOrder = Enum.SortOrder.LayoutOrder
+    l.FillDirection = dir or Enum.FillDirection.Vertical
+    l.Padding = UDim.new(0, px or 0)
+    l.Parent = parent
+    return l
+end
+
+local function mkLabel(parent, props)
+    local lbl = Instance.new("TextLabel")
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamBold
+    for k,v in pairs(props) do lbl[k] = v end
+    lbl.Parent = parent
+    return lbl
+end
+
+-- ============================================================
+-- PALETTE
+-- ============================================================
+local C = {
+    bg      = Color3.fromRGB(10, 10, 18),
+    panel   = Color3.fromRGB(18, 18, 30),
+    row     = Color3.fromRGB(26, 26, 42),
+    border  = Color3.fromRGB(48, 48, 78),
+    acc     = Color3.fromRGB(108, 72, 245),
+    accHi   = Color3.fromRGB(150, 110, 255),
+    white   = Color3.fromRGB(255, 255, 255),
+    txt     = Color3.fromRGB(220, 220, 255),
+    dim     = Color3.fromRGB(110, 110, 150),
+    green   = Color3.fromRGB(68, 210, 110),
+    red     = Color3.fromRGB(220, 65,  65),
+    orange  = Color3.fromRGB(240, 145, 50),
+    yellow  = Color3.fromRGB(240, 215, 55),
+    pink    = Color3.fromRGB(220, 80, 185),
+    pillOff = Color3.fromRGB(42, 42, 65),
+}
 
 local MODE_COLOR = {
-    Normal = ACC,
-    Brutal = RED,
-    Spin   = ORANGE,
-    Spread = GREEN,
-    Chaos  = PINK,
+    Normal = C.acc,
+    Brutal = C.red,
+    Spin   = C.orange,
+    Spread = C.green,
+    Chaos  = C.pink,
 }
+
 local MODE_DESC = {
-    Normal = "naik turun bergantian",
-    Brutal = "random total tiap frame",
+    Normal = "naik turun bergantian per limb",
+    Brutal = "random total setiap frame",
     Spin   = "muter ngelilingin body",
     Spread = "menyebar ke segala arah",
     Chaos  = "ganti mode otomatis",
 }
 
--- TOGGLE BTN
-local toggleBtn = Instance.new("TextButton")
-toggleBtn.Name = "ToggleBtn"
-toggleBtn.Size = UDim2.new(0,38,0,96)
-toggleBtn.Position = UDim2.new(0,0,0.5,-48)
-toggleBtn.BackgroundColor3 = ACC
-toggleBtn.BorderSizePixel = 0; toggleBtn.Text = ""
-toggleBtn.AutoButtonColor = false; toggleBtn.ZIndex = 20; toggleBtn.Parent = gui
-corner(toggleBtn, 10)
+-- ============================================================
+-- WINDOW STATE
+-- ============================================================
+local WIN_W = 310
+local WIN_H = 500
+local uiOpen = false
 
-local toggleIco = Instance.new("TextLabel")
-toggleIco.Size = UDim2.new(1,0,1,0); toggleIco.BackgroundTransparency = 1
-toggleIco.Text = "⚡\nLSR"; toggleIco.TextColor3 = WHITE
-toggleIco.Font = Enum.Font.GothamBold; toggleIco.TextSize = 11
-toggleIco.TextWrapped = true; toggleIco.ZIndex = 21; toggleIco.Parent = toggleBtn
+-- anchor point untuk drag (pojok kiri atas window)
+local anchorX = 60
+local anchorY = 80
 
+-- ============================================================
+-- DRAG LAYER (transparan, full screen, tangkap mouse saat drag)
+-- ============================================================
+local dragLayer = Instance.new("Frame")
+dragLayer.Name = "DragLayer"
+dragLayer.Size = UDim2.new(1,0,1,0)
+dragLayer.BackgroundTransparency = 1
+dragLayer.ZIndex = 100
+dragLayer.Visible = false
+dragLayer.Parent = gui
+
+-- ============================================================
 -- WINDOW
+-- ============================================================
 local win = Instance.new("Frame")
-win.Name = "Win"; win.Size = UDim2.new(0,300,0,460)
-win.Position = UDim2.new(0,42,0.5,-230)
-win.BackgroundColor3 = BG; win.BorderSizePixel = 0
-win.ClipsDescendants = true; win.Visible = false
-win.ZIndex = 10; win.Parent = gui
-corner(win, 12); stroke(win, BORDER, 1)
+win.Name = "Win"
+win.Size = UDim2.new(0, WIN_W, 0, WIN_H)
+win.Position = UDim2.new(0, anchorX, 0, anchorY)
+win.BackgroundColor3 = C.bg
+win.BorderSizePixel  = 0
+win.ClipsDescendants = true
+win.Visible = false
+win.ZIndex  = 20
+win.Parent  = gui
+mkCorner(win, 14)
+mkStroke(win, C.border, 1)
 
--- HEADER
+-- ============================================================
+-- HEADER (draggable)
+-- ============================================================
 local hdr = Instance.new("Frame")
-hdr.Size = UDim2.new(1,0,0,46); hdr.BackgroundColor3 = PANEL
-hdr.BorderSizePixel = 0; hdr.ZIndex = 11; hdr.Parent = win
-corner(hdr, 12)
+hdr.Size = UDim2.new(1,0,0,52)
+hdr.BackgroundColor3 = C.panel
+hdr.BorderSizePixel  = 0
+hdr.ZIndex = 21
+hdr.Parent = win
+mkCorner(hdr, 14)
 
-local hdrFix = Instance.new("Frame")
-hdrFix.Size = UDim2.new(1,0,0,12); hdrFix.Position = UDim2.new(0,0,1,-12)
-hdrFix.BackgroundColor3 = PANEL; hdrFix.BorderSizePixel = 0; hdrFix.ZIndex = 11; hdrFix.Parent = hdr
+-- patch bawah header biar ga ada gap
+local hdrPatch = Instance.new("Frame")
+hdrPatch.Size = UDim2.new(1,0,0,14)
+hdrPatch.Position = UDim2.new(0,0,1,-14)
+hdrPatch.BackgroundColor3 = C.panel
+hdrPatch.BorderSizePixel  = 0
+hdrPatch.ZIndex = 21
+hdrPatch.Parent = hdr
+
+-- dot decoration
+local function mkDot(parent, x, col)
+    local d = Instance.new("Frame")
+    d.Size = UDim2.new(0,10,0,10)
+    d.Position = UDim2.new(0,x,0.5,-5)
+    d.BackgroundColor3 = col
+    d.BorderSizePixel  = 0
+    d.ZIndex = 22
+    d.Parent = parent
+    mkCorner(d, 5)
+end
+mkDot(hdr, 14, C.red)
+mkDot(hdr, 28, C.yellow)
+mkDot(hdr, 42, C.green)
 
 local hdrTitle = Instance.new("TextLabel")
-hdrTitle.Size = UDim2.new(1,-50,0,26); hdrTitle.Position = UDim2.new(0,14,0,8)
-hdrTitle.BackgroundTransparency = 1; hdrTitle.Text = "⚡  LASER GLITCH"
-hdrTitle.TextColor3 = ACCGLOW; hdrTitle.Font = Enum.Font.GothamBold
-hdrTitle.TextSize = 15; hdrTitle.TextXAlignment = Enum.TextXAlignment.Left
-hdrTitle.ZIndex = 12; hdrTitle.Parent = hdr
+hdrTitle.Size = UDim2.new(1,-90,0,28)
+hdrTitle.Position = UDim2.new(0,60,0,8)
+hdrTitle.BackgroundTransparency = 1
+hdrTitle.Text = "LASER GLITCH"
+hdrTitle.TextColor3 = C.accHi
+hdrTitle.Font = Enum.Font.GothamBold
+hdrTitle.TextSize = 15
+hdrTitle.TextXAlignment = Enum.TextXAlignment.Left
+hdrTitle.ZIndex = 22
+hdrTitle.Parent = hdr
 
 local hdrSub = Instance.new("TextLabel")
-hdrSub.Size = UDim2.new(1,-50,0,14); hdrSub.Position = UDim2.new(0,14,0,28)
-hdrSub.BackgroundTransparency = 1; hdrSub.Text = "WLEO x NEKO  |  CFrame Stretch"
-hdrSub.TextColor3 = TXTDIM; hdrSub.Font = Enum.Font.Gotham; hdrSub.TextSize = 10
-hdrSub.TextXAlignment = Enum.TextXAlignment.Left; hdrSub.ZIndex = 12; hdrSub.Parent = hdr
+hdrSub.Size = UDim2.new(1,-90,0,14)
+hdrSub.Position = UDim2.new(0,60,0,32)
+hdrSub.BackgroundTransparency = 1
+hdrSub.Text = "WLEO x NEKO  v2"
+hdrSub.TextColor3 = C.dim
+hdrSub.Font = Enum.Font.Gotham
+hdrSub.TextSize = 10
+hdrSub.TextXAlignment = Enum.TextXAlignment.Left
+hdrSub.ZIndex = 22
+hdrSub.Parent = hdr
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0,26,0,26); closeBtn.Position = UDim2.new(1,-34,0,10)
-closeBtn.BackgroundColor3 = Color3.fromRGB(50,25,65)
-closeBtn.Text = "✕"; closeBtn.TextColor3 = TXT
-closeBtn.Font = Enum.Font.GothamBold; closeBtn.TextSize = 12
-closeBtn.AutoButtonColor = false; closeBtn.ZIndex = 13; closeBtn.Parent = hdr
-corner(closeBtn, 6)
+closeBtn.Size = UDim2.new(0,28,0,28)
+closeBtn.Position = UDim2.new(1,-38,0,12)
+closeBtn.BackgroundColor3 = Color3.fromRGB(55,25,70)
+closeBtn.Text = "✕"
+closeBtn.TextColor3 = C.txt
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 13
+closeBtn.AutoButtonColor = false
+closeBtn.ZIndex = 23
+closeBtn.Parent = hdr
+mkCorner(closeBtn, 7)
 
--- SCROLL
+-- ============================================================
+-- HEADER DRAG LOGIC
+-- ============================================================
+local hdDragging   = false
+local hdDragStartM = Vector2.new()
+local hdDragStartW = Vector2.new()
+
+hdr.InputBegan:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+    or inp.UserInputType == Enum.UserInputType.Touch then
+        hdDragging   = true
+        hdDragStartM = Vector2.new(inp.Position.X, inp.Position.Y)
+        hdDragStartW = Vector2.new(win.Position.X.Offset, win.Position.Y.Offset)
+        dragLayer.Visible = true
+    end
+end)
+
+dragLayer.InputEnded:Connect(function(inp)
+    if inp.UserInputType == Enum.UserInputType.MouseButton1
+    or inp.UserInputType == Enum.UserInputType.Touch then
+        hdDragging = false
+        dragLayer.Visible = false
+    end
+end)
+
+dragLayer.InputChanged:Connect(function(inp)
+    if hdDragging and (
+        inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local vp  = gui.AbsoluteSize
+        local dx  = inp.Position.X - hdDragStartM.X
+        local dy  = inp.Position.Y - hdDragStartM.Y
+        local nx  = math.clamp(hdDragStartW.X + dx, 0, vp.X - WIN_W)
+        local ny  = math.clamp(hdDragStartW.Y + dy, 0, vp.Y - WIN_H)
+        win.Position = UDim2.new(0, nx, 0, ny)
+    end
+end)
+
+-- ============================================================
+-- SCROLL CONTENT
+-- ============================================================
 local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1,0,1,-46); scroll.Position = UDim2.new(0,0,0,46)
-scroll.BackgroundTransparency = 1; scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 3; scroll.ScrollBarImageColor3 = ACC
+scroll.Size = UDim2.new(1,0,1,-52)
+scroll.Position = UDim2.new(0,0,0,52)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 3
+scroll.ScrollBarImageColor3 = C.acc
 scroll.CanvasSize = UDim2.new(0,0,0,0)
 scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-scroll.ZIndex = 11; scroll.Parent = win
-ll(scroll, 6); pad(scroll, 10,10,16,10)
+scroll.ZIndex = 21
+scroll.Parent = win
+mkList(scroll, 8)
+mkPad(scroll, 12, 12, 16, 12)
 
-local function section(title, order)
+local function mkSection(title, layoutOrder)
     local f = Instance.new("Frame")
-    f.Name = title; f.Size = UDim2.new(1,0,0,0)
+    f.Name = title
+    f.Size = UDim2.new(1,0,0,0)
     f.AutomaticSize = Enum.AutomaticSize.Y
-    f.BackgroundColor3 = PANEL; f.BorderSizePixel = 0
-    f.LayoutOrder = order; f.Parent = scroll
-    corner(f,8); stroke(f, BORDER, 1); pad(f,10,10,10,10); ll(f,6)
+    f.BackgroundColor3 = C.panel
+    f.BorderSizePixel  = 0
+    f.LayoutOrder = layoutOrder
+    f.Parent = scroll
+    mkCorner(f, 10)
+    mkStroke(f, C.border, 1)
+    mkPad(f, 12, 12, 12, 12)
+    mkList(f, 8)
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1,0,0,14)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = title:upper()
+    lbl.TextColor3 = C.dim
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 10
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+    lbl.LayoutOrder = 0
+    lbl.Parent = f
     return f
 end
 
 -- ============================================================
 -- SECTION 1 — MASTER TOGGLE
 -- ============================================================
-local s1 = section("Master", 1)
+local s1 = mkSection("Status", 1)
 
 local masterRow = Instance.new("Frame")
-masterRow.Size = UDim2.new(1,0,0,38)
-masterRow.BackgroundColor3 = Color3.fromRGB(28,18,52)
-masterRow.BorderSizePixel = 0; masterRow.LayoutOrder = 1; masterRow.Parent = s1
-corner(masterRow, 8); stroke(masterRow, ACC, 1)
+masterRow.Size = UDim2.new(1,0,0,42)
+masterRow.BackgroundColor3 = C.row
+masterRow.BorderSizePixel  = 0
+masterRow.LayoutOrder = 1
+masterRow.Parent = s1
+mkCorner(masterRow, 9)
+mkStroke(masterRow, C.acc, 1)
 
 local masterLbl = Instance.new("TextLabel")
-masterLbl.Size = UDim2.new(1,-58,1,0); masterLbl.Position = UDim2.new(0,12,0,0)
-masterLbl.BackgroundTransparency = 1; masterLbl.Text = "⚡  LASER AKTIF"
-masterLbl.TextColor3 = ACCGLOW; masterLbl.Font = Enum.Font.GothamBold
-masterLbl.TextSize = 14; masterLbl.TextXAlignment = Enum.TextXAlignment.Left
+masterLbl.Size = UDim2.new(1,-60,1,0)
+masterLbl.Position = UDim2.new(0,14,0,0)
+masterLbl.BackgroundTransparency = 1
+masterLbl.Text = "LASER AKTIF"
+masterLbl.TextColor3 = C.accHi
+masterLbl.Font = Enum.Font.GothamBold
+masterLbl.TextSize = 14
+masterLbl.TextXAlignment = Enum.TextXAlignment.Left
 masterLbl.Parent = masterRow
 
-local mPillBG = Instance.new("Frame")
-mPillBG.Size = UDim2.new(0,42,0,20); mPillBG.Position = UDim2.new(1,-52,0.5,-10)
-mPillBG.BackgroundColor3 = PILLOFF; mPillBG.BorderSizePixel = 0; mPillBG.Parent = masterRow
-corner(mPillBG, 10)
+-- pill toggle
+local pillBG = Instance.new("Frame")
+pillBG.Size = UDim2.new(0,44,0,22)
+pillBG.Position = UDim2.new(1,-54,0.5,-11)
+pillBG.BackgroundColor3 = C.pillOff
+pillBG.BorderSizePixel  = 0
+pillBG.Parent = masterRow
+mkCorner(pillBG, 11)
 
-local mKnob = Instance.new("Frame")
-mKnob.Size = UDim2.new(0,14,0,14); mKnob.Position = UDim2.new(0,3,0.5,-7)
-mKnob.BackgroundColor3 = WHITE; mKnob.BorderSizePixel = 0; mKnob.Parent = mPillBG
-corner(mKnob, 7)
+local pillKnob = Instance.new("Frame")
+pillKnob.Size = UDim2.new(0,16,0,16)
+pillKnob.Position = UDim2.new(0,3,0.5,-8)
+pillKnob.BackgroundColor3 = C.white
+pillKnob.BorderSizePixel  = 0
+pillKnob.Parent = pillBG
+mkCorner(pillKnob, 8)
 
-local mHit = Instance.new("TextButton")
-mHit.Size = UDim2.new(1,0,1,0); mHit.BackgroundTransparency = 1; mHit.Text = ""; mHit.Parent = masterRow
+local pillHit = Instance.new("TextButton")
+pillHit.Size = UDim2.new(1,0,1,0)
+pillHit.BackgroundTransparency = 1
+pillHit.Text = ""
+pillHit.Parent = masterRow
 
 local statusLbl = Instance.new("TextLabel")
-statusLbl.Size = UDim2.new(1,0,0,16); statusLbl.BackgroundTransparency = 1
-statusLbl.Text = "Status: OFF"; statusLbl.TextColor3 = TXTDIM
-statusLbl.Font = Enum.Font.Gotham; statusLbl.TextSize = 11
+statusLbl.Size = UDim2.new(1,0,0,16)
+statusLbl.BackgroundTransparency = 1
+statusLbl.Text = "⬤  OFF"
+statusLbl.TextColor3 = C.dim
+statusLbl.Font = Enum.Font.GothamBold
+statusLbl.TextSize = 11
 statusLbl.TextXAlignment = Enum.TextXAlignment.Left
-statusLbl.LayoutOrder = 2; statusLbl.Parent = s1
+statusLbl.LayoutOrder = 2
+statusLbl.Parent = s1
 
-mHit.MouseButton1Click:Connect(function()
-    Cfg.Active = not Cfg.Active
-    TweenService:Create(mPillBG, TweenInfo.new(0.18), {
-        BackgroundColor3 = Cfg.Active and ACC or PILLOFF
+local function updateMasterUI()
+    TweenService:Create(pillBG, TweenInfo.new(0.18), {
+        BackgroundColor3 = Cfg.Active and C.acc or C.pillOff
     }):Play()
-    TweenService:Create(mKnob, TweenInfo.new(0.18), {
-        Position = Cfg.Active and UDim2.new(1,-17,0.5,-7) or UDim2.new(0,3,0.5,-7)
+    TweenService:Create(pillKnob, TweenInfo.new(0.18), {
+        Position = Cfg.Active
+            and UDim2.new(1,-19,0.5,-8)
+            or  UDim2.new(0,3,0.5,-8)
     }):Play()
     if Cfg.Active then
-        startLaser()
-        statusLbl.Text = "Status: ON — mode " .. Cfg.Mode
-        statusLbl.TextColor3 = GREEN
+        statusLbl.Text      = "⬤  ON  —  " .. Cfg.Mode
+        statusLbl.TextColor3 = C.green
+        mkStroke(masterRow, C.green, 1)
     else
-        stopLaser()
-        statusLbl.Text = "Status: OFF"
-        statusLbl.TextColor3 = TXTDIM
+        statusLbl.Text      = "⬤  OFF"
+        statusLbl.TextColor3 = C.dim
+        mkStroke(masterRow, C.acc, 1)
     end
+end
+
+pillHit.MouseButton1Click:Connect(function()
+    Cfg.Active = not Cfg.Active
+    if Cfg.Active then startLaser() else stopLaser() end
+    updateMasterUI()
 end)
 
 -- ============================================================
--- SECTION 2 — MODE SELECTOR
+-- SECTION 2 — MODE
 -- ============================================================
-local s2 = section("Mode", 2)
-
-local modeTitleLbl = Instance.new("TextLabel")
-modeTitleLbl.Size = UDim2.new(1,0,0,16); modeTitleLbl.BackgroundTransparency = 1
-modeTitleLbl.Text = "MODE"; modeTitleLbl.TextColor3 = TXTDIM
-modeTitleLbl.Font = Enum.Font.GothamBold; modeTitleLbl.TextSize = 10
-modeTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-modeTitleLbl.LayoutOrder = 1; modeTitleLbl.Parent = s2
+local s2 = mkSection("Mode", 2)
 
 local modeDescLbl = Instance.new("TextLabel")
-modeDescLbl.Size = UDim2.new(1,0,0,14); modeDescLbl.BackgroundTransparency = 1
-modeDescLbl.Text = MODE_DESC[Cfg.Mode]; modeDescLbl.TextColor3 = ACCGLOW
-modeDescLbl.Font = Enum.Font.Gotham; modeDescLbl.TextSize = 11
+modeDescLbl.Size = UDim2.new(1,0,0,14)
+modeDescLbl.BackgroundTransparency = 1
+modeDescLbl.Text = MODE_DESC[Cfg.Mode]
+modeDescLbl.TextColor3 = C.accHi
+modeDescLbl.Font = Enum.Font.Gotham
+modeDescLbl.TextSize = 11
 modeDescLbl.TextXAlignment = Enum.TextXAlignment.Left
-modeDescLbl.LayoutOrder = 2; modeDescLbl.Parent = s2
+modeDescLbl.LayoutOrder = 1
+modeDescLbl.Parent = s2
 
 local modeGrid = Instance.new("Frame")
-modeGrid.Size = UDim2.new(1,0,0,0); modeGrid.AutomaticSize = Enum.AutomaticSize.Y
-modeGrid.BackgroundTransparency = 1; modeGrid.LayoutOrder = 3; modeGrid.Parent = s2
+modeGrid.Size = UDim2.new(1,0,0,88)
+modeGrid.BackgroundTransparency = 1
+modeGrid.LayoutOrder = 2
+modeGrid.Parent = s2
 
 local gridLayout = Instance.new("UIGridLayout")
 gridLayout.CellSize = UDim2.new(0.5,-4,0,38)
@@ -431,7 +590,7 @@ gridLayout.CellPaddingSize = UDim2.new(0,4,0,4)
 gridLayout.SortOrder = Enum.SortOrder.LayoutOrder
 gridLayout.Parent = modeGrid
 
-local MODES = {"Normal", "Brutal", "Spin", "Spread", "Chaos"}
+local MODES = {"Normal","Brutal","Spin","Spread","Chaos"}
 local modeBtns = {}
 
 local function selectMode(name)
@@ -439,290 +598,312 @@ local function selectMode(name)
     modeDescLbl.Text = MODE_DESC[name]
     modeDescLbl.TextColor3 = MODE_COLOR[name]
     if Cfg.Active then
-        statusLbl.Text = "Status: ON — mode " .. name
+        statusLbl.Text = "⬤  ON  —  " .. name
     end
-    for _, mb in pairs(modeBtns) do
-        local isSelected = mb.Name == name
-        mb.BackgroundColor3 = isSelected and MODE_COLOR[name] or ROWBG
-        mb.TextColor3 = isSelected and WHITE or TXTDIM
+    for mname, mb in pairs(modeBtns) do
+        local sel = mname == name
+        TweenService:Create(mb, TweenInfo.new(0.14), {
+            BackgroundColor3 = sel and MODE_COLOR[name] or C.row
+        }):Play()
+        mb.TextColor3 = sel and C.white or C.dim
     end
 end
 
 for i, modeName in ipairs(MODES) do
     local mb = Instance.new("TextButton")
     mb.Name = modeName
-    mb.Size = UDim2.new(0,0,0,0)   -- diatur UIGridLayout
-    mb.BackgroundColor3 = modeName == Cfg.Mode and MODE_COLOR[modeName] or ROWBG
+    mb.BackgroundColor3 = modeName == Cfg.Mode and MODE_COLOR[modeName] or C.row
     mb.Text = modeName
-    mb.TextColor3 = modeName == Cfg.Mode and WHITE or TXTDIM
-    mb.Font = Enum.Font.GothamBold; mb.TextSize = 13
-    mb.AutoButtonColor = false; mb.LayoutOrder = i; mb.Parent = modeGrid
-    corner(mb, 7)
+    mb.TextColor3 = modeName == Cfg.Mode and C.white or C.dim
+    mb.Font = Enum.Font.GothamBold
+    mb.TextSize = 13
+    mb.AutoButtonColor = false
+    mb.LayoutOrder = i
+    mb.Parent = modeGrid
+    mkCorner(mb, 8)
     modeBtns[modeName] = mb
     mb.MouseButton1Click:Connect(function() selectMode(modeName) end)
 end
 
--- fix grid height
-local function updateGridHeight()
-    local rows = math.ceil(#MODES / 2)
-    modeGrid.Size = UDim2.new(1,0,0, rows * 38 + (rows-1) * 4)
+-- ============================================================
+-- SLIDER FACTORY
+-- ============================================================
+local function mkSlider(parent, cfg)
+    -- cfg: { min, max, value, color, layoutOrder, onChange }
+
+    local numLbl = Instance.new("TextLabel")
+    numLbl.Size = UDim2.new(1,0,0,34)
+    numLbl.BackgroundColor3 = C.row
+    numLbl.Text = tostring(cfg.value)
+    numLbl.TextColor3 = cfg.color
+    numLbl.Font = Enum.Font.GothamBold
+    numLbl.TextSize = 20
+    numLbl.LayoutOrder = cfg.layoutOrder or 1
+    numLbl.Parent = parent
+    mkCorner(numLbl, 8)
+    mkStroke(numLbl, C.border, 1)
+
+    local trackBG = Instance.new("Frame")
+    trackBG.Size = UDim2.new(1,0,0,24)
+    trackBG.BackgroundColor3 = C.row
+    trackBG.BorderSizePixel  = 0
+    trackBG.LayoutOrder = (cfg.layoutOrder or 1) + 1
+    trackBG.Parent = parent
+    mkCorner(trackBG, 6)
+
+    local track = Instance.new("Frame")
+    track.Size = UDim2.new(1,-20,0,4)
+    track.Position = UDim2.new(0,10,0.5,-2)
+    track.BackgroundColor3 = C.pillOff
+    track.BorderSizePixel  = 0
+    track.Parent = trackBG
+    mkCorner(track, 2)
+
+    local fill = Instance.new("Frame")
+    local ratio0 = (cfg.value - cfg.min) / (cfg.max - cfg.min)
+    fill.Size = UDim2.new(ratio0,0,1,0)
+    fill.BackgroundColor3 = cfg.color
+    fill.BorderSizePixel  = 0
+    fill.Parent = track
+    mkCorner(fill, 2)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.new(0,14,0,14)
+    knob.Position = UDim2.new(ratio0,-7,0.5,-7)
+    knob.BackgroundColor3 = C.white
+    knob.BorderSizePixel  = 0
+    knob.Parent = track
+    mkCorner(knob, 7)
+
+    local function applyVal(raw)
+        local v = math.clamp(math.floor(raw), cfg.min, cfg.max)
+        local r = (v - cfg.min) / (cfg.max - cfg.min)
+        numLbl.Text = tostring(v)
+        fill.Size = UDim2.new(r,0,1,0)
+        knob.Position = UDim2.new(r,-7,0.5,-7)
+        if cfg.onChange then cfg.onChange(v) end
+    end
+
+    local sliderDrag = false
+
+    local function onInput(inp)
+        local abs = track.AbsolutePosition
+        local sz  = track.AbsoluteSize
+        local r   = math.clamp((inp.Position.X - abs.X) / sz.X, 0, 1)
+        local v   = cfg.min + r * (cfg.max - cfg.min)
+        applyVal(v)
+    end
+
+    trackBG.InputBegan:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+            sliderDrag = true
+            onInput(inp)
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(inp)
+        if inp.UserInputType == Enum.UserInputType.MouseButton1
+        or inp.UserInputType == Enum.UserInputType.Touch then
+            sliderDrag = false
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(inp)
+        if sliderDrag and (
+            inp.UserInputType == Enum.UserInputType.MouseMovement
+            or inp.UserInputType == Enum.UserInputType.Touch
+        ) then
+            onInput(inp)
+        end
+    end)
+
+    return applyVal
 end
-updateGridHeight()
 
 -- ============================================================
--- SECTION 3 — SCALE (seberapa panjang stretch)
+-- SECTION 3 — SCALE
 -- ============================================================
-local s3 = section("Scale", 3)
+local s3 = mkSection("Scale", 3)
 
-local scaleTitleLbl = Instance.new("TextLabel")
-scaleTitleLbl.Size = UDim2.new(1,0,0,16); scaleTitleLbl.BackgroundTransparency = 1
-scaleTitleLbl.Text = "SCALE (panjang stretch)"; scaleTitleLbl.TextColor3 = TXTDIM
-scaleTitleLbl.Font = Enum.Font.GothamBold; scaleTitleLbl.TextSize = 10
-scaleTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-scaleTitleLbl.LayoutOrder = 1; scaleTitleLbl.Parent = s3
+local scaleSublbl = Instance.new("TextLabel")
+scaleSublbl.Size = UDim2.new(1,0,0,13)
+scaleSublbl.BackgroundTransparency = 1
+scaleSublbl.Text = "seberapa panjang stretch (1–100)"
+scaleSublbl.TextColor3 = C.dim
+scaleSublbl.Font = Enum.Font.Gotham
+scaleSublbl.TextSize = 10
+scaleSublbl.TextXAlignment = Enum.TextXAlignment.Left
+scaleSublbl.LayoutOrder = 1
+scaleSublbl.Parent = s3
 
-local scaleNum = Instance.new("TextLabel")
-scaleNum.Size = UDim2.new(1,0,0,36); scaleNum.BackgroundColor3 = ROWBG
-scaleNum.Text = tostring(Cfg.Scale); scaleNum.TextColor3 = ACCGLOW
-scaleNum.Font = Enum.Font.GothamBold; scaleNum.TextSize = 22
-scaleNum.LayoutOrder = 2; scaleNum.Parent = s3
-corner(scaleNum, 7); stroke(scaleNum, BORDER, 1)
+local applyScale = mkSlider(s3, {
+    min = 1, max = 100, value = Cfg.Scale,
+    color = C.accHi, layoutOrder = 2,
+    onChange = function(v)
+        Cfg.Scale = v
+    end,
+})
 
-local scaleWrap = Instance.new("Frame")
-scaleWrap.Size = UDim2.new(1,0,0,22); scaleWrap.BackgroundColor3 = ROWBG
-scaleWrap.BorderSizePixel = 0; scaleWrap.LayoutOrder = 3; scaleWrap.Parent = s3
-corner(scaleWrap, 6)
+-- preset buttons
+local scalePresetRow = Instance.new("Frame")
+scalePresetRow.Size = UDim2.new(1,0,0,26)
+scalePresetRow.BackgroundTransparency = 1
+scalePresetRow.LayoutOrder = 4
+scalePresetRow.Parent = s3
+mkList(scalePresetRow, 4, Enum.FillDirection.Horizontal)
 
-local scaleTrack = Instance.new("Frame")
-scaleTrack.Size = UDim2.new(1,-20,0,4); scaleTrack.Position = UDim2.new(0,10,0.5,-2)
-scaleTrack.BackgroundColor3 = PILLOFF; scaleTrack.BorderSizePixel = 0; scaleTrack.Parent = scaleWrap
-corner(scaleTrack, 2)
-
-local scaleFill = Instance.new("Frame")
-scaleFill.Size = UDim2.new(Cfg.Scale/100,0,1,0)
-scaleFill.BackgroundColor3 = ACC; scaleFill.BorderSizePixel = 0; scaleFill.Parent = scaleTrack
-corner(scaleFill, 2)
-
-local scaleKnob = Instance.new("Frame")
-scaleKnob.Size = UDim2.new(0,14,0,14)
-scaleKnob.Position = UDim2.new(Cfg.Scale/100,-7,0.5,-7)
-scaleKnob.BackgroundColor3 = WHITE; scaleKnob.BorderSizePixel = 0; scaleKnob.Parent = scaleTrack
-corner(scaleKnob, 7)
-
-local scaleRow2 = Instance.new("Frame")
-scaleRow2.Size = UDim2.new(1,0,0,14); scaleRow2.BackgroundTransparency = 1
-scaleRow2.LayoutOrder = 4; scaleRow2.Parent = s3
-
-local sMin = Instance.new("TextLabel"); sMin.Size=UDim2.new(0.5,0,1,0); sMin.BackgroundTransparency=1
-sMin.Text="1"; sMin.TextColor3=TXTDIM; sMin.Font=Enum.Font.Gotham; sMin.TextSize=10
-sMin.TextXAlignment=Enum.TextXAlignment.Left; sMin.Parent=scaleRow2
-
-local sMax = Instance.new("TextLabel"); sMax.Size=UDim2.new(0.5,0,1,0); sMax.Position=UDim2.new(0.5,0,0,0)
-sMax.BackgroundTransparency=1; sMax.Text="100"; sMax.TextColor3=TXTDIM; sMax.Font=Enum.Font.Gotham
-sMax.TextSize=10; sMax.TextXAlignment=Enum.TextXAlignment.Right; sMax.Parent=scaleRow2
-
-local function applyScale(v)
-    v = math.clamp(tonumber(v) or Cfg.Scale, 1, 100)
-    Cfg.Scale = v
-    scaleNum.Text = tostring(v)
-    local r = v / 100
-    scaleFill.Size = UDim2.new(r,0,1,0)
-    scaleKnob.Position = UDim2.new(r,-7,0.5,-7)
-    local c = r < 0.33 and GREEN or (r < 0.66 and ORANGE or RED)
-    scaleFill.BackgroundColor3 = c
-end
-
--- scale preset row
-local scalePRow = Instance.new("Frame")
-scalePRow.Size = UDim2.new(1,0,0,26); scalePRow.BackgroundTransparency = 1
-scalePRow.LayoutOrder = 5; scalePRow.Parent = s3
-local scalePLayout = Instance.new("UIListLayout")
-scalePLayout.FillDirection = Enum.FillDirection.Horizontal
-scalePLayout.SortOrder = Enum.SortOrder.LayoutOrder
-scalePLayout.Padding = UDim.new(0,4); scalePLayout.Parent = scalePRow
-
-local scalePresets = {{"S", 10}, {"M", 25}, {"L", 50}, {"XL", 100}}
-for i, pData in ipairs(scalePresets) do
+for _, pdata in ipairs({{"S",10},{"M",25},{"L",50},{"XL",100}}) do
     local pb = Instance.new("TextButton")
     pb.Size = UDim2.new(0.25,-4,1,0)
-    pb.BackgroundColor3 = ROWBG; pb.Text = pData[1]
-    pb.TextColor3 = TXTDIM; pb.Font = Enum.Font.GothamBold
-    pb.TextSize = 11; pb.AutoButtonColor = false
-    pb.LayoutOrder = i; pb.Parent = scalePRow
-    corner(pb, 5)
+    pb.BackgroundColor3 = C.row
+    pb.Text = pdata[1]
+    pb.TextColor3 = C.dim
+    pb.Font = Enum.Font.GothamBold
+    pb.TextSize = 11
+    pb.AutoButtonColor = false
+    pb.Parent = scalePresetRow
+    mkCorner(pb, 6)
     pb.MouseButton1Click:Connect(function()
-        applyScale(pData[2])
-        for _, c2 in ipairs(scalePRow:GetChildren()) do
-            if c2:IsA("TextButton") then
-                c2.BackgroundColor3 = ROWBG; c2.TextColor3 = TXTDIM
+        applyScale(pdata[2])
+        for _, sib in ipairs(scalePresetRow:GetChildren()) do
+            if sib:IsA("TextButton") then
+                sib.BackgroundColor3 = C.row
+                sib.TextColor3 = C.dim
             end
         end
-        pb.BackgroundColor3 = ACC; pb.TextColor3 = WHITE
+        pb.BackgroundColor3 = C.acc
+        pb.TextColor3 = C.white
     end)
 end
-
--- slider drag scale
-local sDrag = false
-scaleWrap.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then sDrag = true end
-end)
-scaleWrap.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then sDrag = false end
-end)
-UserInputService.InputChanged:Connect(function(i)
-    if sDrag and (
-        i.UserInputType == Enum.UserInputType.MouseMovement
-        or i.UserInputType == Enum.UserInputType.Touch
-    ) then
-        local abs = scaleTrack.AbsolutePosition
-        local sz  = scaleTrack.AbsoluteSize
-        local ratio = math.clamp((i.Position.X - abs.X) / sz.X, 0, 1)
-        applyScale(math.max(1, math.floor(ratio * 100)))
-    end
-end)
 
 -- ============================================================
 -- SECTION 4 — SPEED
 -- ============================================================
-local s4 = section("Speed", 4)
+local s4 = mkSection("Speed", 4)
 
-local speedTitleLbl = Instance.new("TextLabel")
-speedTitleLbl.Size = UDim2.new(1,0,0,16); speedTitleLbl.BackgroundTransparency = 1
-speedTitleLbl.Text = "SPEED (kecepatan animasi)"; speedTitleLbl.TextColor3 = TXTDIM
-speedTitleLbl.Font = Enum.Font.GothamBold; speedTitleLbl.TextSize = 10
-speedTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
-speedTitleLbl.LayoutOrder = 1; speedTitleLbl.Parent = s4
+local speedSublbl = Instance.new("TextLabel")
+speedSublbl.Size = UDim2.new(1,0,0,13)
+speedSublbl.BackgroundTransparency = 1
+speedSublbl.Text = "kecepatan animasi (1–10)"
+speedSublbl.TextColor3 = C.dim
+speedSublbl.Font = Enum.Font.Gotham
+speedSublbl.TextSize = 10
+speedSublbl.TextXAlignment = Enum.TextXAlignment.Left
+speedSublbl.LayoutOrder = 1
+speedSublbl.Parent = s4
 
-local speedNum = Instance.new("TextLabel")
-speedNum.Size = UDim2.new(1,0,0,36); speedNum.BackgroundColor3 = ROWBG
-speedNum.Text = tostring(Cfg.Speed); speedNum.TextColor3 = YELLOW
-speedNum.Font = Enum.Font.GothamBold; speedNum.TextSize = 22
-speedNum.LayoutOrder = 2; speedNum.Parent = s4
-corner(speedNum, 7); stroke(speedNum, BORDER, 1)
+mkSlider(s4, {
+    min = 1, max = 10, value = Cfg.Speed,
+    color = C.yellow, layoutOrder = 2,
+    onChange = function(v)
+        Cfg.Speed = v
+    end,
+})
 
-local speedWrap = Instance.new("Frame")
-speedWrap.Size = UDim2.new(1,0,0,22); speedWrap.BackgroundColor3 = ROWBG
-speedWrap.BorderSizePixel = 0; speedWrap.LayoutOrder = 3; speedWrap.Parent = s4
-corner(speedWrap, 6)
+-- ============================================================
+-- SIDE TOGGLE BUTTON
+-- ============================================================
+local sideBtn = Instance.new("TextButton")
+sideBtn.Name = "SideBtn"
+sideBtn.Size = UDim2.new(0, 36, 0, 80)
+sideBtn.Position = UDim2.new(0, anchorX - 36, 0, anchorY + 10)
+sideBtn.BackgroundColor3 = C.acc
+sideBtn.Text = ""
+sideBtn.AutoButtonColor = false
+sideBtn.ZIndex = 19
+sideBtn.Parent = gui
+mkCorner(sideBtn, 10)
 
-local speedTrack = Instance.new("Frame")
-speedTrack.Size = UDim2.new(1,-20,0,4); speedTrack.Position = UDim2.new(0,10,0.5,-2)
-speedTrack.BackgroundColor3 = PILLOFF; speedTrack.BorderSizePixel = 0; speedTrack.Parent = speedWrap
-corner(speedTrack, 2)
+local sideBtnIco = Instance.new("TextLabel")
+sideBtnIco.Size = UDim2.new(1,0,0.6,0)
+sideBtnIco.Position = UDim2.new(0,0,0,4)
+sideBtnIco.BackgroundTransparency = 1
+sideBtnIco.Text = "⚡"
+sideBtnIco.TextColor3 = C.white
+sideBtnIco.Font = Enum.Font.GothamBold
+sideBtnIco.TextSize = 18
+sideBtnIco.ZIndex = 20
+sideBtnIco.Parent = sideBtn
 
-local speedFill = Instance.new("Frame")
-speedFill.Size = UDim2.new(Cfg.Speed/10,0,1,0)
-speedFill.BackgroundColor3 = YELLOW; speedFill.BorderSizePixel = 0; speedFill.Parent = speedTrack
-corner(speedFill, 2)
+local sideBtnLbl = Instance.new("TextLabel")
+sideBtnLbl.Size = UDim2.new(1,0,0.4,0)
+sideBtnLbl.Position = UDim2.new(0,0,0.6,0)
+sideBtnLbl.BackgroundTransparency = 1
+sideBtnLbl.Text = "LSR"
+sideBtnLbl.TextColor3 = C.white
+sideBtnLbl.Font = Enum.Font.GothamBold
+sideBtnLbl.TextSize = 10
+sideBtnLbl.ZIndex = 20
+sideBtnLbl.Parent = sideBtn
 
-local speedKnob = Instance.new("Frame")
-speedKnob.Size = UDim2.new(0,14,0,14)
-speedKnob.Position = UDim2.new(Cfg.Speed/10,-7,0.5,-7)
-speedKnob.BackgroundColor3 = WHITE; speedKnob.BorderSizePixel = 0; speedKnob.Parent = speedTrack
-corner(speedKnob, 7)
-
-local speedRow2 = Instance.new("Frame")
-speedRow2.Size = UDim2.new(1,0,0,14); speedRow2.BackgroundTransparency = 1
-speedRow2.LayoutOrder = 4; speedRow2.Parent = s4
-
-local spMin = Instance.new("TextLabel"); spMin.Size=UDim2.new(0.5,0,1,0); spMin.BackgroundTransparency=1
-spMin.Text="1"; spMin.TextColor3=TXTDIM; spMin.Font=Enum.Font.Gotham; spMin.TextSize=10
-spMin.TextXAlignment=Enum.TextXAlignment.Left; spMin.Parent=speedRow2
-
-local spMax = Instance.new("TextLabel"); spMax.Size=UDim2.new(0.5,0,1,0); spMax.Position=UDim2.new(0.5,0,0,0)
-spMax.BackgroundTransparency=1; spMax.Text="10"; spMax.TextColor3=TXTDIM; spMax.Font=Enum.Font.Gotham
-spMax.TextSize=10; spMax.TextXAlignment=Enum.TextXAlignment.Right; spMax.Parent=speedRow2
-
-local function applySpeed(v)
-    v = math.clamp(tonumber(v) or Cfg.Speed, 1, 10)
-    Cfg.Speed = v
-    speedNum.Text = tostring(v)
-    speedFill.Size = UDim2.new(v/10,0,1,0)
-    speedKnob.Position = UDim2.new(v/10,-7,0.5,-7)
+-- ============================================================
+-- OPEN / CLOSE WINDOW
+-- ============================================================
+local function syncSideBtnPos()
+    local wp = win.Position
+    sideBtn.Position = UDim2.new(0, wp.X.Offset - 40, 0, wp.Y.Offset + 10)
 end
 
-local spDrag = false
-speedWrap.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then spDrag = true end
-end)
-speedWrap.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then spDrag = false end
-end)
-UserInputService.InputChanged:Connect(function(i)
-    if spDrag and (
-        i.UserInputType == Enum.UserInputType.MouseMovement
-        or i.UserInputType == Enum.UserInputType.Touch
-    ) then
-        local abs = speedTrack.AbsolutePosition
-        local sz  = speedTrack.AbsoluteSize
-        local ratio = math.clamp((i.Position.X - abs.X) / sz.X, 0, 1)
-        applySpeed(math.max(1, math.floor(ratio * 10)))
-    end
-end)
-
--- ============================================================
--- OPEN / CLOSE
--- ============================================================
-local uiOpen = false
 local function setOpen(v)
-    uiOpen = v; win.Visible = true
+    uiOpen = v
     if v then
-        win.Size = UDim2.new(0,0,0,460)
+        win.Size = UDim2.new(0, 0, 0, WIN_H)
+        win.Visible = true
         TweenService:Create(win, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-            Size = UDim2.new(0,300,0,460)
+            Size = UDim2.new(0, WIN_W, 0, WIN_H)
         }):Play()
+        sideBtn.BackgroundColor3 = C.accHi
     else
         TweenService:Create(win, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-            Size = UDim2.new(0,0,0,460)
+            Size = UDim2.new(0, 0, 0, WIN_H)
         }):Play()
         task.delay(0.2, function() win.Visible = false end)
+        sideBtn.BackgroundColor3 = C.acc
     end
 end
 
-toggleBtn.MouseButton1Click:Connect(function() setOpen(not uiOpen) end)
-closeBtn.MouseButton1Click:Connect(function() setOpen(false) end)
+sideBtn.MouseButton1Click:Connect(function()
+    setOpen(not uiOpen)
+end)
 
-toggleBtn.MouseEnter:Connect(function()
-    TweenService:Create(toggleBtn, TweenInfo.new(0.12), {BackgroundColor3 = ACCGLOW}):Play()
+closeBtn.MouseButton1Click:Connect(function()
+    setOpen(false)
 end)
-toggleBtn.MouseLeave:Connect(function()
-    TweenService:Create(toggleBtn, TweenInfo.new(0.12), {BackgroundColor3 = ACC}):Play()
+
+-- update posisi side btn saat window di-drag
+local _origDragChanged = dragLayer.InputChanged
+dragLayer:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncSideBtnPos)
+
+-- hook ke drag movement supaya sideBtn ikut
+local _origChanged = UserInputService.InputChanged
+UserInputService.InputChanged:Connect(function(inp)
+    if hdDragging and (
+        inp.UserInputType == Enum.UserInputType.MouseMovement
+        or inp.UserInputType == Enum.UserInputType.Touch
+    ) then
+        syncSideBtnPos()
+    end
 end)
+
+-- hover effect side btn
+sideBtn.MouseEnter:Connect(function()
+    TweenService:Create(sideBtn, TweenInfo.new(0.12), {BackgroundColor3 = C.accHi}):Play()
+end)
+sideBtn.MouseLeave:Connect(function()
+    if not uiOpen then
+        TweenService:Create(sideBtn, TweenInfo.new(0.12), {BackgroundColor3 = C.acc}):Play()
+    end
+end)
+
 closeBtn.MouseEnter:Connect(function()
-    TweenService:Create(closeBtn, TweenInfo.new(0.1), {BackgroundColor3 = RED}):Play()
+    TweenService:Create(closeBtn, TweenInfo.new(0.1), {BackgroundColor3 = C.red}):Play()
 end)
 closeBtn.MouseLeave:Connect(function()
-    TweenService:Create(closeBtn, TweenInfo.new(0.1), {BackgroundColor3 = Color3.fromRGB(50,25,65)}):Play()
+    TweenService:Create(closeBtn, TweenInfo.new(0.1), {BackgroundColor3 = Color3.fromRGB(55,25,70)}):Play()
 end)
 
--- DRAG TOGGLE BTN
-local dragActive, dragStart, dragStartPos = false, nil, nil
-toggleBtn.InputBegan:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then
-        dragActive = true; dragStart = i.Position
-        dragStartPos = toggleBtn.AbsolutePosition.Y
-    end
-end)
-UserInputService.InputEnded:Connect(function(i)
-    if i.UserInputType == Enum.UserInputType.MouseButton1
-    or i.UserInputType == Enum.UserInputType.Touch then dragActive = false end
-end)
-UserInputService.InputChanged:Connect(function(i)
-    if dragActive and (
-        i.UserInputType == Enum.UserInputType.MouseMovement
-        or i.UserInputType == Enum.UserInputType.Touch
-    ) then
-        local vpH   = gui.AbsoluteSize.Y
-        local delta = i.Position.Y - dragStart.Y
-        local newY  = math.clamp(dragStartPos + delta, 0, vpH - 96)
-        toggleBtn.Position = UDim2.new(0, 0, 0, newY)
-        win.Position       = UDim2.new(0, 42, 0, newY + 48 - 230)
-    end
-end)
+-- init posisi
+syncSideBtnPos()
 
-print("[WLEO x NEKO] Laser Glitch loaded ✓ | 5 mode siap")
+print("[WLEO x NEKO] Laser Glitch v2 loaded ✓  |  5 mode siap")
