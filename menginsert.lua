@@ -1,869 +1,842 @@
--- MCHLERN ENGINE STUDIO
--- UI: Vanilla Abu Theme | No Drag | Toggle Left
+--[[
+    ╔══════════════════════════════════════════════════════════╗
+    ║   Δ DELTA FLING  —  WindUI Elegant Edition               ║
+    ║   Executor : Delta (mobile) & executor lain              ║
+    ║   UI       : WindUI by Footagesus                        ║
+    ╠══════════════════════════════════════════════════════════╣
+    ║   • List player realtime (search + refresh)              ║
+    ║   • Fling Follow / Touch / Fling All                     ║
+    ║   • Setting power, durasi, noclip, anti-fling, dll       ║
+    ║   • Toggle UI: tombol melayang "Δ Fling" / RightControl  ║
+    ╚══════════════════════════════════════════════════════════╝
+]]
 
-local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local HttpService = game:GetService("HttpService")
-local InsertService = game:GetService("InsertService")
+--============================ SERVICES & GUARD ============================--
+local Players           = game:GetService("Players")
+local RunService        = game:GetService("RunService")
+local UserInputService  = game:GetService("UserInputService")
+local StarterGui        = game:GetService("StarterGui")
+local LP                = Players.LocalPlayer
 
-local LP = Players.LocalPlayer
-local Mouse = LP:GetMouse()
-
--- ============================================================
--- ENGINE LOADER
--- ============================================================
-
-local ENGINE
-do
-    local ok, result = pcall(function()
-        return loadstring(game:HttpGet("https://raw.githubusercontent.com/amelxly-blip/spoofers/main/engine.lua"))()
-    end)
-    if ok then ENGINE = result
-    else
-        -- fallback: pakai engine dari file yang sudah di-require
-        ENGINE = {
-            importRBXM = function() return false, "Engine tidak tersedia" end,
-            importRBXL = function() return false, "Engine tidak tersedia" end,
-            activateImportRoot = function() return false, "Engine tidak tersedia" end,
-            Toolbox = {
-                search = function() return nil, "Engine tidak tersedia" end,
-                import = function() return false, "Engine tidak tersedia" end,
-            }
-        }
-    end
+local G = (getgenv and getgenv()) or _G
+if G.__DeltaFling and G.__DeltaFling.Cleanup then
+    pcall(G.__DeltaFling.Cleanup)
+    G.__DeltaFling = nil
 end
 
--- ============================================================
--- COLORS / THEME (Vanilla Abu)
--- ============================================================
+--============================ LOAD WINDUI ============================--
+local WindUI
+do
+    local urls = {
+        "https://github.com/Footagesus/WindUI/releases/latest/download/main.lua",
+        "https://raw.githubusercontent.com/Footagesus/WindUI/main/dist/main.lua",
+    }
+    for _, url in ipairs(urls) do
+        local okHttp, src = pcall(function() return game:HttpGet(url) end)
+        if okHttp and type(src) == "string" and #src > 100 then
+            local okLib, lib = pcall(function() return loadstring(src)() end)
+            if okLib and type(lib) == "table" then
+                WindUI = lib
+                break
+            end
+        end
+    end
+end
+if not WindUI then
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = "Delta Fling",
+            Text = "Gagal load WindUI — cek koneksi internet lalu execute ulang.",
+            Duration = 6,
+        })
+    end)
+    warn("[DeltaFling] WindUI gagal dimuat.")
+    return
+end
 
-local C = {
-    BG          = Color3.fromRGB(22, 22, 22),
-    BG2         = Color3.fromRGB(30, 30, 30),
-    BG3         = Color3.fromRGB(40, 40, 40),
-    BORDER      = Color3.fromRGB(55, 55, 55),
-    ACCENT      = Color3.fromRGB(220, 210, 190),  -- vanilla cream
-    ACCENT2     = Color3.fromRGB(180, 170, 155),
-    TEXT        = Color3.fromRGB(230, 225, 215),
-    TEXT2       = Color3.fromRGB(150, 145, 138),
-    SUCCESS     = Color3.fromRGB(100, 180, 120),
-    ERROR       = Color3.fromRGB(200, 90, 90),
-    WARNING     = Color3.fromRGB(210, 170, 80),
-    TRANSPARENT = Color3.fromRGB(0, 0, 0),
+--============================ STATE ============================--
+local Settings = {
+    Power      = 5000,   -- angular velocity (tenaga spin)
+    Duration   = 0,      -- 0 = terus sampai di-stop
+    AllDelay   = 2,      -- jeda per target saat Fling All
+    Mode       = "Follow",
+    Noclip     = true,
+    AntiFling  = true,
+    AutoReturn = true,
+    Notify     = true,
 }
 
-local FONT = Enum.Font.GothamMedium
-local FONT_BOLD = Enum.Font.GothamBold
-local FONT_LIGHT = Enum.Font.Gotham
+local Fling = {
+    Active = false, Target = nil, Root = nil,
+    Connection = nil, BAV = nil, BV = nil,
+    Saved = {}, OldCF = nil, Session = 0,
+}
 
--- ============================================================
--- HELPERS
--- ============================================================
+local allSession   = 0
+local connections  = {}
+local selectedPlayer = nil
+local searchText   = ""
+local playerMap    = {}
+local spectating   = false
+local spectateConn = nil
+local toggleKey    = Enum.KeyCode.RightControl
+local uiHidden     = false
 
-local function tween(obj, props, t, style, dir)
-    t = t or 0.18
-    style = style or Enum.EasingStyle.Quad
-    dir = dir or Enum.EasingDirection.Out
-    TweenService:Create(obj, TweenInfo.new(t, style, dir), props):Play()
-end
+-- forward refs (diisi saat UI dibuat)
+local Window, playerDropdown, infoPara, countPara, spectateToggle
+local powerSlider, durationSlider, delaySlider, modeDropdown
+local noclipToggle, antiToggle, returnToggle, notifToggle
+local cleanup
 
-local function corner(obj, r)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, r or 8)
-    c.Parent = obj
-    return c
-end
-
-local function stroke(obj, color, thickness)
-    local s = Instance.new("UIStroke")
-    s.Color = color or C.BORDER
-    s.Thickness = thickness or 1
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Parent = obj
-    return s
-end
-
-local function padding(obj, t, b, l, r)
-    local p = Instance.new("UIPadding")
-    p.PaddingTop = UDim.new(0, t or 8)
-    p.PaddingBottom = UDim.new(0, b or 8)
-    p.PaddingLeft = UDim.new(0, l or 8)
-    p.PaddingRight = UDim.new(0, r or 8)
-    p.Parent = obj
-    return p
-end
-
-local function label(parent, text, size, color, font, xAlign)
-    local l = Instance.new("TextLabel")
-    l.Text = text
-    l.TextSize = size or 13
-    l.TextColor3 = color or C.TEXT
-    l.Font = font or FONT
-    l.BackgroundTransparency = 1
-    l.TextXAlignment = xAlign or Enum.TextXAlignment.Left
-    l.TextYAlignment = Enum.TextYAlignment.Center
-    l.Size = UDim2.new(1, 0, 0, size and size + 6 or 20)
-    l.Parent = parent
-    return l
-end
-
-local function makeFrame(parent, size, pos, color, trans)
-    local f = Instance.new("Frame")
-    f.Size = size or UDim2.new(1, 0, 0, 40)
-    f.Position = pos or UDim2.new(0, 0, 0, 0)
-    f.BackgroundColor3 = color or C.BG2
-    f.BackgroundTransparency = trans or 0
-    f.BorderSizePixel = 0
-    f.Parent = parent
-    return f
-end
-
-local function makeButton(parent, text, size, pos)
-    local btn = Instance.new("TextButton")
-    btn.Text = text
-    btn.Size = size or UDim2.new(1, 0, 0, 36)
-    btn.Position = pos or UDim2.new(0, 0, 0, 0)
-    btn.BackgroundColor3 = C.BG3
-    btn.TextColor3 = C.ACCENT
-    btn.Font = FONT_BOLD
-    btn.TextSize = 13
-    btn.BorderSizePixel = 0
-    btn.AutoButtonColor = false
-    btn.Parent = parent
-    corner(btn, 6)
-    stroke(btn, C.BORDER, 1)
-
-    btn.MouseEnter:Connect(function()
-        tween(btn, {BackgroundColor3 = Color3.fromRGB(55, 52, 46)}, 0.12)
+--============================ HELPERS ============================--
+local function notify(title, content, icon, duration)
+    if not Settings.Notify then return end
+    pcall(function()
+        WindUI:Notify({
+            Title = title,
+            Content = content or "",
+            Icon = icon or "info",
+            Duration = duration or 3,
+        })
     end)
-    btn.MouseLeave:Connect(function()
-        tween(btn, {BackgroundColor3 = C.BG3}, 0.12)
-    end)
-    btn.MouseButton1Down:Connect(function()
-        tween(btn, {BackgroundColor3 = Color3.fromRGB(70, 65, 55)}, 0.08)
-    end)
-    btn.MouseButton1Up:Connect(function()
-        tween(btn, {BackgroundColor3 = Color3.fromRGB(55, 52, 46)}, 0.08)
-    end)
-    return btn
 end
 
-local function makeInput(parent, placeholder, size, pos)
-    local box = Instance.new("TextBox")
-    box.PlaceholderText = placeholder or "..."
-    box.PlaceholderColor3 = C.TEXT2
-    box.Text = ""
-    box.Size = size or UDim2.new(1, 0, 0, 36)
-    box.Position = pos or UDim2.new(0, 0, 0, 0)
-    box.BackgroundColor3 = C.BG
-    box.TextColor3 = C.TEXT
-    box.Font = FONT_LIGHT
-    box.TextSize = 13
-    box.BorderSizePixel = 0
-    box.ClearTextOnFocus = false
-    box.TextXAlignment = Enum.TextXAlignment.Left
-    box.Parent = parent
-    corner(box, 6)
-    stroke(box, C.BORDER, 1)
-    padding(box, 0, 0, 10, 10)
-
-    box.Focused:Connect(function()
-        tween(box, {}, 0.12)
-        local s = box:FindFirstChildOfClass("UIStroke")
-        if s then tween(s, {Color = C.ACCENT2}, 0.12) end
-    end)
-    box.FocusLost:Connect(function()
-        local s = box:FindFirstChildOfClass("UIStroke")
-        if s then tween(s, {Color = C.BORDER}, 0.12) end
-    end)
-    return box
+local function getRoot(char)
+    if not char then return nil end
+    return char:FindFirstChild("HumanoidRootPart")
+        or char:FindFirstChild("Torso")
+        or char:FindFirstChild("UpperTorso")
+        or char.PrimaryPart
 end
 
-local function makeScroll(parent, size, pos)
-    local s = Instance.new("ScrollingFrame")
-    s.Size = size or UDim2.new(1, 0, 1, 0)
-    s.Position = pos or UDim2.new(0, 0, 0, 0)
-    s.BackgroundTransparency = 1
-    s.BorderSizePixel = 0
-    s.ScrollBarThickness = 3
-    s.ScrollBarImageColor3 = C.ACCENT2
-    s.CanvasSize = UDim2.new(0, 0, 0, 0)
-    s.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    s.Parent = parent
-    return s
+local function getHum(char)
+    return char and char:FindFirstChildOfClass("Humanoid") or nil
 end
 
--- ============================================================
--- SCREENUI
--- ============================================================
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "MCHLERN_ENGINE_STUDIO"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.Parent = (RunService:IsStudio() and LP.PlayerGui) or game.CoreGui
-
--- ============================================================
--- TOGGLE BUTTON (kiri, gambar, no drag)
--- ============================================================
-
-local ToggleBtn = Instance.new("ImageButton")
-ToggleBtn.Name = "ToggleBtn"
-ToggleBtn.Size = UDim2.new(0, 52, 0, 52)
-ToggleBtn.Position = UDim2.new(0, 12, 0.5, -26)
-ToggleBtn.BackgroundColor3 = C.BG2
-ToggleBtn.BorderSizePixel = 0
-ToggleBtn.Image = "rbxassetid://137790966470480"
-ToggleBtn.ScaleType = Enum.ScaleType.Fit
-ToggleBtn.Parent = ScreenGui
-corner(ToggleBtn, 12)
-stroke(ToggleBtn, C.BORDER, 1)
-
--- efek glow toggle
-local ToggleGlow = Instance.new("ImageLabel")
-ToggleGlow.Size = UDim2.new(1.6, 0, 1.6, 0)
-ToggleGlow.Position = UDim2.new(-0.3, 0, -0.3, 0)
-ToggleGlow.BackgroundTransparency = 1
-ToggleGlow.Image = "rbxassetid://5028857472"
-ToggleGlow.ImageColor3 = C.ACCENT
-ToggleGlow.ImageTransparency = 0.85
-ToggleGlow.ZIndex = 0
-ToggleGlow.Parent = ToggleBtn
-
--- ============================================================
--- MAIN WINDOW (no drag)
--- ============================================================
-
-local MainFrame = makeFrame(ScreenGui, UDim2.new(0, 520, 0, 480), UDim2.new(0.5, -260, 0.5, -240), C.BG)
-MainFrame.Name = "MainFrame"
-MainFrame.Visible = false
-corner(MainFrame, 12)
-stroke(MainFrame, C.BORDER, 1)
-
--- shadow effect
-local Shadow = Instance.new("ImageLabel")
-Shadow.Size = UDim2.new(1, 40, 1, 40)
-Shadow.Position = UDim2.new(0, -20, 0, -20)
-Shadow.BackgroundTransparency = 1
-Shadow.Image = "rbxassetid://5028857472"
-Shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
-Shadow.ImageTransparency = 0.7
-Shadow.ZIndex = MainFrame.ZIndex - 1
-Shadow.Parent = MainFrame
-
--- ============================================================
--- HEADER
--- ============================================================
-
-local Header = makeFrame(MainFrame, UDim2.new(1, 0, 0, 52), UDim2.new(0, 0, 0, 0), C.BG2)
-Header.Name = "Header"
-corner(Header, 12)
-
--- fix bottom corners header
-local HeaderFix = makeFrame(MainFrame, UDim2.new(1, 0, 0, 12), UDim2.new(0, 0, 0, 40), C.BG2)
-HeaderFix.BorderSizePixel = 0
-
--- logo/icon
-local HeaderIcon = Instance.new("ImageLabel")
-HeaderIcon.Size = UDim2.new(0, 28, 0, 28)
-HeaderIcon.Position = UDim2.new(0, 14, 0.5, -14)
-HeaderIcon.BackgroundTransparency = 1
-HeaderIcon.Image = "rbxassetid://137790966470480"
-HeaderIcon.Parent = Header
-
--- title
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Text = "MCHLERN ENGINE STUDIO"
-TitleLabel.Size = UDim2.new(1, -120, 1, 0)
-TitleLabel.Position = UDim2.new(0, 50, 0, 0)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.TextColor3 = C.ACCENT
-TitleLabel.Font = FONT_BOLD
-TitleLabel.TextSize = 15
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.Parent = Header
-
--- subtitle
-local SubLabel = Instance.new("TextLabel")
-SubLabel.Text = "RBXM • RBXL • TOOLBOX"
-SubLabel.Size = UDim2.new(1, -120, 0, 16)
-SubLabel.Position = UDim2.new(0, 50, 0, 28)
-SubLabel.BackgroundTransparency = 1
-SubLabel.TextColor3 = C.TEXT2
-SubLabel.Font = FONT_LIGHT
-SubLabel.TextSize = 11
-SubLabel.TextXAlignment = Enum.TextXAlignment.Left
-SubLabel.Parent = Header
-
--- close button
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 32, 0, 32)
-CloseBtn.Position = UDim2.new(1, -44, 0.5, -16)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(180, 70, 70)
-CloseBtn.Text = "✕"
-CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseBtn.Font = FONT_BOLD
-CloseBtn.TextSize = 14
-CloseBtn.BorderSizePixel = 0
-CloseBtn.AutoButtonColor = false
-CloseBtn.Parent = Header
-corner(CloseBtn, 8)
-
-CloseBtn.MouseEnter:Connect(function() tween(CloseBtn, {BackgroundColor3 = Color3.fromRGB(220, 90, 90)}, 0.12) end)
-CloseBtn.MouseLeave:Connect(function() tween(CloseBtn, {BackgroundColor3 = Color3.fromRGB(180, 70, 70)}, 0.12) end)
-
--- ============================================================
--- TAB BAR
--- ============================================================
-
-local TabBar = makeFrame(MainFrame, UDim2.new(1, 0, 0, 40), UDim2.new(0, 0, 0, 52), C.BG)
-TabBar.Name = "TabBar"
-
-local TabLayout = Instance.new("UIListLayout")
-TabLayout.FillDirection = Enum.FillDirection.Horizontal
-TabLayout.SortOrder = Enum.SortOrder.LayoutOrder
-TabLayout.Padding = UDim.new(0, 4)
-TabLayout.Parent = TabBar
-padding(TabBar, 4, 4, 8, 8)
-
-local TABS = {"RBXM", "RBXL", "TOOLBOX"}
-local TabBtns = {}
-local TabPages = {}
-local ActiveTab = "RBXM"
-
--- ============================================================
--- CONTENT AREA
--- ============================================================
-
-local ContentArea = makeFrame(MainFrame, UDim2.new(1, 0, 1, -98), UDim2.new(0, 0, 0, 94), C.BG)
-ContentArea.Name = "ContentArea"
-
--- ============================================================
--- STATUS BAR
--- ============================================================
-
-local StatusBar = makeFrame(MainFrame, UDim2.new(1, 0, 0, 28), UDim2.new(0, 0, 1, -28), C.BG2)
-StatusBar.Name = "StatusBar"
-corner(StatusBar, 8)
-
-local StatusLabel = Instance.new("TextLabel")
-StatusLabel.Text = "● READY"
-StatusLabel.Size = UDim2.new(1, -16, 1, 0)
-StatusLabel.Position = UDim2.new(0, 10, 0, 0)
-StatusLabel.BackgroundTransparency = 1
-StatusLabel.TextColor3 = C.SUCCESS
-StatusLabel.Font = FONT_LIGHT
-StatusLabel.TextSize = 11
-StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-StatusLabel.Parent = StatusBar
-
-local function setStatus(msg, color)
-    StatusLabel.Text = "● " .. msg
-    StatusLabel.TextColor3 = color or C.SUCCESS
-end
-
--- ============================================================
--- DIVIDER
--- ============================================================
-
-local TabDivider = makeFrame(MainFrame, UDim2.new(1, -16, 0, 1), UDim2.new(0, 8, 0, 92), C.BORDER)
-TabDivider.Name = "Divider"
-
--- ============================================================
--- PAGE BUILDER
--- ============================================================
-
-local function makePage(name)
-    local page = makeFrame(ContentArea, UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0), C.BG)
-    page.Name = name .. "Page"
-    page.Visible = false
-    local scroll = makeScroll(page, UDim2.new(1, -8, 1, -8), UDim2.new(0, 4, 0, 4))
-    local list = Instance.new("UIListLayout")
-    list.SortOrder = Enum.SortOrder.LayoutOrder
-    list.Padding = UDim.new(0, 8)
-    list.Parent = scroll
-    padding(scroll, 4, 4, 4, 4)
-    TabPages[name] = {frame = page, scroll = scroll}
-    return page, scroll
-end
-
-local function sectionLabel(scroll, text, order)
-    local lbl = Instance.new("TextLabel")
-    lbl.Text = text
-    lbl.Size = UDim2.new(1, -8, 0, 22)
-    lbl.BackgroundTransparency = 1
-    lbl.TextColor3 = C.ACCENT2
-    lbl.Font = FONT_BOLD
-    lbl.TextSize = 11
-    lbl.TextXAlignment = Enum.TextXAlignment.Left
-    lbl.LayoutOrder = order or 0
-    lbl.Parent = scroll
-    return lbl
-end
-
-local function card(scroll, h, order)
-    local c = makeFrame(scroll, UDim2.new(1, -8, 0, h or 80), nil, C.BG2)
-    c.LayoutOrder = order or 1
-    corner(c, 8)
-    stroke(c, C.BORDER, 1)
-    padding(c, 10, 10, 12, 12)
-    return c
-end
-
--- ============================================================
--- TAB SWITCHING
--- ============================================================
-
-local function switchTab(name)
-    ActiveTab = name
-    for _, t in pairs(TABS) do
-        local btn = TabBtns[t]
-        local page = TabPages[t]
-        if t == name then
-            tween(btn, {BackgroundColor3 = C.BG3, TextColor3 = C.ACCENT}, 0.15)
-            local s = btn:FindFirstChildOfClass("UIStroke")
-            if s then tween(s, {Color = C.ACCENT2}, 0.15) end
-            if page then page.frame.Visible = true end
-        else
-            tween(btn, {BackgroundColor3 = C.BG, TextColor3 = C.TEXT2}, 0.15)
-            local s = btn:FindFirstChildOfClass("UIStroke")
-            if s then tween(s, {Color = C.BORDER}, 0.15) end
-            if page then page.frame.Visible = false end
-        end
+local function findWindGui()
+    local containers = {}
+    if gethui then
+        local ok, h = pcall(gethui)
+        if ok and h then table.insert(containers, h) end
     end
-end
-
-for i, tabName in ipairs(TABS) do
-    local btn = Instance.new("TextButton")
-    btn.Text = tabName
-    btn.Size = UDim2.new(0, 100, 1, 0)
-    btn.BackgroundColor3 = C.BG
-    btn.TextColor3 = C.TEXT2
-    btn.Font = FONT_BOLD
-    btn.TextSize = 12
-    btn.BorderSizePixel = 0
-    btn.AutoButtonColor = false
-    btn.LayoutOrder = i
-    btn.Parent = TabBar
-    corner(btn, 6)
-    stroke(btn, C.BORDER, 1)
-
-    btn.MouseEnter:Connect(function()
-        if ActiveTab ~= tabName then
-            tween(btn, {BackgroundColor3 = C.BG3}, 0.12)
-        end
-    end)
-    btn.MouseLeave:Connect(function()
-        if ActiveTab ~= tabName then
-            tween(btn, {BackgroundColor3 = C.BG}, 0.12)
-        end
-    end)
-    btn.MouseButton1Click:Connect(function()
-        switchTab(tabName)
-    end)
-    TabBtns[tabName] = btn
-end
-
--- ============================================================
--- PAGE: RBXM
--- ============================================================
-
-local rbxmPage, rbxmScroll = makePage("RBXM")
-
-sectionLabel(rbxmScroll, "▸ IMPORT FILE RBXM / RBXMX", 1)
-
-local rbxmCard = card(rbxmScroll, 130, 2)
-
-local rbxmPathInput = makeInput(rbxmCard, "Path file .rbxm atau .rbxmx...", UDim2.new(1, 0, 0, 36))
-rbxmPathInput.LayoutOrder = 1
-
-local rbxmNameInput = makeInput(rbxmCard, "Nama model (opsional)...", UDim2.new(1, 0, 0, 36))
-rbxmNameInput.LayoutOrder = 2
-rbxmNameInput.Position = UDim2.new(0, 0, 0, 44)
-
-local rbxmList = Instance.new("UIListLayout")
-rbxmList.SortOrder = Enum.SortOrder.LayoutOrder
-rbxmList.Padding = UDim.new(0, 8)
-rbxmList.Parent = rbxmCard
-
-local rbxmImportBtn = makeButton(rbxmCard, "⬆  IMPORT RBXM", UDim2.new(1, 0, 0, 36))
-rbxmImportBtn.LayoutOrder = 3
-
-sectionLabel(rbxmScroll, "▸ IMPORT VIA ASSET ID", 3)
-
-local rbxmIdCard = card(rbxmScroll, 90, 4)
-
-local rbxmIdInput = makeInput(rbxmIdCard, "Asset ID (contoh: 123456789)...", UDim2.new(1, 0, 0, 36))
-rbxmIdInput.LayoutOrder = 1
-
-local rbxmIdList = Instance.new("UIListLayout")
-rbxmIdList.SortOrder = Enum.SortOrder.LayoutOrder
-rbxmIdList.Padding = UDim.new(0, 8)
-rbxmIdList.Parent = rbxmIdCard
-
-local rbxmIdBtn = makeButton(rbxmIdCard, "⬆  IMPORT DARI ID", UDim2.new(1, 0, 0, 36))
-rbxmIdBtn.LayoutOrder = 2
-
--- RBXM handlers
-rbxmImportBtn.MouseButton1Click:Connect(function()
-    local path = rbxmPathInput.Text
-    local name = rbxmNameInput.Text
-    if path == "" then setStatus("PATH KOSONG!", C.ERROR); return end
-    setStatus("IMPORTING " .. path .. "...", C.WARNING)
-    task.spawn(function()
-        local fileInfo = {path = path, name = name ~= "" and name or nil}
-        local ok, msg = pcall(function()
-            local ok2, msg2, root = ENGINE.importRBXM(fileInfo)
-            if ok2 and root then
-                root.Parent = workspace
-                return true, msg2
-            end
-            return ok2, msg2
-        end)
-        if ok then
-            setStatus("RBXM BERHASIL DIIMPORT", C.SUCCESS)
-        else
-            setStatus("GAGAL: " .. tostring(msg), C.ERROR)
-        end
-    end)
-end)
-
-rbxmIdBtn.MouseButton1Click:Connect(function()
-    local id = rbxmIdInput.Text
-    if id == "" then setStatus("ID KOSONG!", C.ERROR); return end
-    setStatus("LOADING ASSET " .. id .. "...", C.WARNING)
-    task.spawn(function()
-        local ok, result = pcall(function()
-            local objs = game:GetObjects("rbxassetid://" .. id)
-            if objs and #objs > 0 then
-                for _, o in ipairs(objs) do o.Parent = workspace end
-                return true, #objs .. " objek diimport"
-            end
-            local model = InsertService:LoadAsset(tonumber(id))
-            if model then
-                for _, c in ipairs(model:GetChildren()) do c.Parent = workspace end
-                model:Destroy()
-                return true, "model diimport dari InsertService"
-            end
-            return false, "gagal load asset"
-        end)
-        if ok then
-            setStatus("ASSET " .. id .. " BERHASIL", C.SUCCESS)
-        else
-            setStatus("GAGAL: " .. tostring(result), C.ERROR)
-        end
-    end)
-end)
-
--- ============================================================
--- PAGE: RBXL
--- ============================================================
-
-local rbxlPage, rbxlScroll = makePage("RBXL")
-
-sectionLabel(rbxlScroll, "▸ IMPORT FILE RBXL / RBXLX", 1)
-
-local rbxlCard = card(rbxlScroll, 90, 2)
-
-local rbxlPathInput = makeInput(rbxlCard, "Path file .rbxl atau .rbxlx...", UDim2.new(1, 0, 0, 36))
-rbxlPathInput.LayoutOrder = 1
-
-local rbxlList = Instance.new("UIListLayout")
-rbxlList.SortOrder = Enum.SortOrder.LayoutOrder
-rbxlList.Padding = UDim.new(0, 8)
-rbxlList.Parent = rbxlCard
-
-local rbxlImportBtn = makeButton(rbxlCard, "⬆  IMPORT RBXL (STAGE)", UDim2.new(1, 0, 0, 36))
-rbxlImportBtn.LayoutOrder = 2
-
-sectionLabel(rbxlScroll, "▸ ACTIVATE STAGED PLACE", 3)
-
-local rbxlActCard = card(rbxlScroll, 60, 4)
-
-local rbxlActList = Instance.new("UIListLayout")
-rbxlActList.SortOrder = Enum.SortOrder.LayoutOrder
-rbxlActList.Padding = UDim.new(0, 8)
-rbxlActList.Parent = rbxlActCard
-
-local rbxlActivateBtn = makeButton(rbxlActCard, "▶  ACTIVATE IMPORT ROOT", UDim2.new(1, 0, 0, 36))
-rbxlActivateBtn.LayoutOrder = 1
-
-local stagedImportRoot = nil
-
-local function readFileAuto(path)
-    if readfile then
-        return readfile(path)
-    end
-    error("readfile tidak tersedia di executor ini")
-end
-
-rbxlImportBtn.MouseButton1Click:Connect(function()
-    local path = rbxlPathInput.Text
-    if path == "" then setStatus("PATH KOSONG!", C.ERROR); return end
-    setStatus("STAGING " .. path .. "...", C.WARNING)
-    task.spawn(function()
-        local ok, msg = pcall(function()
-            local data = readFileAuto(path)
-            local fileInfo = {path = path, name = path:match("([^/\\]+)$"), data = data}
-            local ok2, msg2, root = ENGINE.importRBXL(fileInfo)
-            if ok2 then stagedImportRoot = root end
-            return ok2, msg2
-        end)
-        if ok then
-            setStatus("STAGED! KLIK ACTIVATE", C.WARNING)
-        else
-            setStatus("GAGAL: " .. tostring(msg), C.ERROR)
-        end
-    end)
-end)
-
-rbxlActivateBtn.MouseButton1Click:Connect(function()
-    if not stagedImportRoot then
-        setStatus("BELUM ADA STAGED PLACE!", C.ERROR); return
-    end
-    setStatus("ACTIVATING...", C.WARNING)
-    task.spawn(function()
-        local ok, msg = pcall(function()
-            return ENGINE.activateImportRoot(stagedImportRoot)
-        end)
-        if ok then
-            setStatus("RBXL AKTIF!", C.SUCCESS)
-            stagedImportRoot = nil
-        else
-            setStatus("GAGAL: " .. tostring(msg), C.ERROR)
-        end
-    end)
-end)
-
--- ============================================================
--- PAGE: TOOLBOX
--- ============================================================
-
-local tbPage, tbScroll = makePage("TOOLBOX")
-
-sectionLabel(tbScroll, "▸ SEARCH TOOLBOX ROBLOX", 1)
-
-local tbSearchCard = card(tbScroll, 130, 2)
-local tbSearchList = Instance.new("UIListLayout")
-tbSearchList.SortOrder = Enum.SortOrder.LayoutOrder
-tbSearchList.Padding = UDim.new(0, 8)
-tbSearchList.Parent = tbSearchCard
-
--- kategori
-local tbCatFrame = makeFrame(tbSearchCard, UDim2.new(1, 0, 0, 36), nil, C.BG)
-tbCatFrame.LayoutOrder = 1
-corner(tbCatFrame, 6)
-stroke(tbCatFrame, C.BORDER, 1)
-
-local tbCatLayout = Instance.new("UIListLayout")
-tbCatLayout.FillDirection = Enum.FillDirection.Horizontal
-tbCatLayout.SortOrder = Enum.SortOrder.LayoutOrder
-tbCatLayout.Padding = UDim.new(0, 2)
-tbCatLayout.Parent = tbCatFrame
-padding(tbCatFrame, 4, 4, 4, 4)
-
-local TB_CAT_LIST = {"Model", "Mesh", "Decal", "Audio"}
-local tbCatBtns = {}
-local tbActiveCat = "Model"
-
-for i, cat in ipairs(TB_CAT_LIST) do
-    local cb = Instance.new("TextButton")
-    cb.Text = cat
-    cb.Size = UDim2.new(0.24, -2, 1, 0)
-    cb.BackgroundColor3 = i == 1 and C.BG3 or C.BG
-    cb.TextColor3 = i == 1 and C.ACCENT or C.TEXT2
-    cb.Font = FONT_BOLD
-    cb.TextSize = 11
-    cb.BorderSizePixel = 0
-    cb.AutoButtonColor = false
-    cb.LayoutOrder = i
-    cb.Parent = tbCatFrame
-    corner(cb, 4)
-
-    cb.MouseButton1Click:Connect(function()
-        tbActiveCat = cat
-        for _, c2 in pairs(tbCatBtns) do
-            tween(c2, {BackgroundColor3 = C.BG, TextColor3 = C.TEXT2}, 0.1)
-        end
-        tween(cb, {BackgroundColor3 = C.BG3, TextColor3 = C.ACCENT}, 0.1)
-    end)
-    tbCatBtns[cat] = cb
-end
-
-local tbQueryInput = makeInput(tbSearchCard, "Cari nama atau masukkan ID...", UDim2.new(1, 0, 0, 36))
-tbQueryInput.LayoutOrder = 2
-
-local tbSearchBtn = makeButton(tbSearchCard, "🔍  SEARCH", UDim2.new(1, 0, 0, 36))
-tbSearchBtn.LayoutOrder = 3
-
-sectionLabel(tbScroll, "▸ HASIL PENCARIAN", 3)
-
-local tbResultCard = card(tbScroll, 220, 4)
-tbResultCard.ClipsDescendants = true
-
-local tbResultScroll = makeScroll(tbResultCard, UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0))
-local tbResultList = Instance.new("UIListLayout")
-tbResultList.SortOrder = Enum.SortOrder.LayoutOrder
-tbResultList.Padding = UDim.new(0, 4)
-tbResultList.Parent = tbResultScroll
-
-local tbResults = {}
-local tbPage2 = 0
-local tbHasMore = false
-local tbLastQuery = ""
-
-local function clearTbResults()
-    for _, v in ipairs(tbResults) do pcall(function() v:Destroy() end) end
-    tbResults = {}
-end
-
-local function addTbResult(item, idx)
-    local row = makeFrame(tbResultScroll, UDim2.new(1, -4, 0, 44), nil, C.BG3)
-    row.LayoutOrder = idx
-    corner(row, 6)
-    stroke(row, C.BORDER, 1)
-
-    local nameLabel = Instance.new("TextLabel")
-    nameLabel.Text = item.name or ("Asset " .. item.id)
-    nameLabel.Size = UDim2.new(1, -90, 0, 20)
-    nameLabel.Position = UDim2.new(0, 10, 0, 4)
-    nameLabel.BackgroundTransparency = 1
-    nameLabel.TextColor3 = C.TEXT
-    nameLabel.Font = FONT_BOLD
-    nameLabel.TextSize = 12
-    nameLabel.TextXAlignment = Enum.TextXAlignment.Left
-    nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    nameLabel.Parent = row
-
-    local creatorLabel = Instance.new("TextLabel")
-    creatorLabel.Text = item.creator or "Unknown"
-    creatorLabel.Size = UDim2.new(1, -90, 0, 16)
-    creatorLabel.Position = UDim2.new(0, 10, 0, 24)
-    creatorLabel.BackgroundTransparency = 1
-    creatorLabel.TextColor3 = C.TEXT2
-    creatorLabel.Font = FONT_LIGHT
-    creatorLabel.TextSize = 10
-    creatorLabel.TextXAlignment = Enum.TextXAlignment.Left
-    creatorLabel.Parent = row
-
-    local importBtn = makeButton(row, "IMPORT", UDim2.new(0, 72, 0, 28))
-    importBtn.Position = UDim2.new(1, -82, 0.5, -14)
-    importBtn.TextSize = 11
-
-    importBtn.MouseButton1Click:Connect(function()
-        setStatus("IMPORTING " .. item.catKey .. " " .. item.id .. "...", C.WARNING)
-        task.spawn(function()
-            local ok, msg = ENGINE.Toolbox.import(item.catKey, item.id)
+    table.insert(containers, game:GetService("CoreGui"))
+    table.insert(containers, LP:FindFirstChildOfClass("PlayerGui"))
+    for _, c in ipairs(containers) do
+        if c then
+            local ok, children = pcall(function() return c:GetChildren() end)
             if ok then
-                setStatus("BERHASIL: " .. tostring(msg), C.SUCCESS)
-            else
-                setStatus("GAGAL: " .. tostring(msg), C.ERROR)
+                for _, gui in ipairs(children) do
+                    if gui:IsA("ScreenGui") and gui.Name:lower():find("wind") then
+                        return gui
+                    end
+                end
             end
+        end
+    end
+    return nil
+end
+
+local function setPara(para, title, desc)
+    if not para then return end
+    pcall(function() para:SetTitle(title) end)
+    pcall(function() para:SetDesc(desc) end)
+    pcall(function() para:Set({ Title = title, Desc = desc }) end)
+end
+
+local function make(tab, kind, config)
+    local ok, obj = pcall(function() return tab[kind](tab, config) end)
+    if not ok then
+        warn("[DeltaFling] gagal membuat " .. kind .. ": " .. tostring(obj))
+        return nil
+    end
+    return obj
+end
+
+local function section(tab, title)
+    pcall(function() tab:Section({ Title = title }) end)
+end
+
+local function buildList()
+    local names = {}
+    playerMap = {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP then
+            local label = plr.DisplayName .. "  (@" .. plr.Name .. ")"
+            if searchText == "" or label:lower():find(searchText:lower(), 1, true) then
+                table.insert(names, label)
+                playerMap[label] = plr
+            end
+        end
+    end
+    if #names == 0 then names = { "— tidak ada player —" } end
+    return names
+end
+
+local function updateInfo()
+    local count = #Players:GetPlayers()
+    setPara(countPara, "Server", count .. " player online • " .. math.max(count - 1, 0) .. " target tersedia")
+    if selectedPlayer and selectedPlayer.Parent == Players then
+        setPara(infoPara, "Target: " .. selectedPlayer.DisplayName,
+            "@" .. selectedPlayer.Name .. " • UserId " .. selectedPlayer.UserId
+            .. "\nMode " .. Settings.Mode .. " • Power " .. Settings.Power
+            .. (Fling.Active and " • ⚡ FLING AKTIF" or ""))
+    else
+        setPara(infoPara, "Target: —", "Pilih player dari dropdown di bawah.")
+    end
+end
+
+local function refreshDropdown()
+    local names = buildList()
+    if playerDropdown then
+        local ok = pcall(function() playerDropdown:Refresh(names) end)
+        if not ok then pcall(function() playerDropdown:Refresh(names, true) end) end
+    end
+    if selectedPlayer and selectedPlayer.Parent ~= Players then
+        selectedPlayer = nil
+    end
+    updateInfo()
+end
+
+local function toggleUI()
+    local gui = findWindGui()
+    if gui then
+        gui.Enabled = not gui.Enabled
+        uiHidden = not gui.Enabled
+    else
+        uiHidden = not uiHidden
+        local ok = pcall(function()
+            if uiHidden then Window:Close() else Window:Open() end
         end)
+        if not ok then pcall(function() Window:Toggle() end) end
+    end
+end
+
+--============================ FLING ENGINE ============================--
+local function applyPhysics()
+    local char = LP.Character
+    local root = char and getRoot(char)
+    if not root then return end
+    for part, saved in pairs(Fling.Saved) do
+        if part.Parent then
+            if Settings.Noclip then
+                part.CanCollide = (part == root)
+            else
+                part.CanCollide = saved.CanCollide
+            end
+            part.Massless = Settings.AntiFling and true or saved.Massless
+        end
+    end
+    root.CanCollide = true
+end
+
+local function stopFling(showNotif, reason)
+    Fling.Session += 1
+    local wasActive = Fling.Active
+    Fling.Active = false
+    Fling.Target = nil
+
+    if Fling.Connection then Fling.Connection:Disconnect(); Fling.Connection = nil end
+    if Fling.BAV then Fling.BAV:Destroy(); Fling.BAV = nil end
+    if Fling.BV then Fling.BV:Destroy(); Fling.BV = nil end
+
+    for part, saved in pairs(Fling.Saved) do
+        if part.Parent then
+            part.CanCollide = saved.CanCollide
+            part.Massless = saved.Massless
+        end
+    end
+    Fling.Saved = {}
+
+    local char = LP.Character
+    if char then
+        local hum = getHum(char)
+        if hum then hum.PlatformStand = false end
+    end
+
+    local root = Fling.Root
+    if root and root.Parent then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+        if Settings.AutoReturn and Fling.OldCF then
+            root.CFrame = Fling.OldCF
+        end
+    end
+    Fling.Root = nil
+    Fling.OldCF = nil
+
+    if showNotif and wasActive then
+        notify("Fling berhenti", reason or "Semua force dilepas.", "square")
+    end
+    updateInfo()
+end
+
+local function startFling(target, silent)
+    if not target or target == LP then
+        notify("Target tidak valid", "Pilih player lain dari list.", "x")
+        return false
+    end
+    if target.Parent ~= Players then
+        notify("Target sudah keluar", "Pilih player lain.", "x")
+        return false
+    end
+    local char = LP.Character
+    local root = char and getRoot(char)
+    local troot = target.Character and getRoot(target.Character)
+    if not root then
+        notify("Kamu belum spawn", "Tunggu character kamu muncul.", "x")
+        return false
+    end
+    if not troot then
+        notify("Target belum spawn", "Tunggu target spawn lalu coba lagi.", "x")
+        return false
+    end
+
+    stopFling(false)
+
+    Fling.Active = true
+    Fling.Target = target
+    Fling.Root = root
+    Fling.OldCF = root.CFrame
+    Fling.Session += 1
+    local session = Fling.Session
+
+    for _, d in ipairs(char:GetDescendants()) do
+        if d:IsA("BasePart") then
+            Fling.Saved[d] = { CanCollide = d.CanCollide, Massless = d.Massless }
+        end
+    end
+    applyPhysics()
+
+    local hum = getHum(char)
+    if hum then hum.PlatformStand = true end
+
+    local bav = Instance.new("BodyAngularVelocity")
+    bav.Name = "DeltaFlingSpin"
+    bav.AngularVelocity = Vector3.new(0, Settings.Power, 0)
+    bav.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+    bav.P = math.huge
+    bav.Parent = root
+    Fling.BAV = bav
+
+    local bv = Instance.new("BodyVelocity")
+    bv.Name = "DeltaFlingHold"
+    bv.Velocity = Vector3.zero
+    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bv.P = math.huge
+    bv.Parent = root
+    Fling.BV = bv
+
+    Fling.Connection = RunService.Heartbeat:Connect(function()
+        if not Fling.Active then return end
+        local t = Fling.Target
+        if not t or t.Parent ~= Players then
+            stopFling(true, "Target keluar dari server.")
+            return
+        end
+        local c = LP.Character
+        local r = c and getRoot(c)
+        if not r then return end
+
+        if Fling.BAV then
+            Fling.BAV.AngularVelocity = Vector3.new(0, Settings.Power, 0)
+        end
+        if Settings.Mode == "Follow" then
+            local tr = t.Character and getRoot(t.Character)
+            if tr then
+                r.CFrame = tr.CFrame
+            end
+        end
+        r.AssemblyLinearVelocity = Vector3.zero
+
+        local h = getHum(c)
+        if h and not h.PlatformStand then h.PlatformStand = true end
     end)
 
-    tbResults[#tbResults + 1] = row
-end
-
-local function httpReq(opts)
-    if request then return request(opts) end
-    if http_request then return http_request(opts) end
-    if syn and syn.request then return syn.request(opts) end
-    error("executor tidak punya request function")
-end
-
-local function doSearch(resetPage)
-    local query = tbQueryInput.Text
-    if query == "" then setStatus("QUERY KOSONG!", C.ERROR); return end
-    if resetPage then tbPage2 = 0; clearTbResults() end
-    tbLastQuery = query
-    setStatus("SEARCHING " .. tbActiveCat .. ": " .. query .. "...", C.WARNING)
-    task.spawn(function()
-        local ok, results, hasMore = pcall(function()
-            return ENGINE.Toolbox.search(tbActiveCat, query, tbPage2, httpReq)
-        end)
-        if ok and results then
-            tbHasMore = hasMore
-            for i, item in ipairs(results) do
-                addTbResult(item, #tbResults + i)
+    if Settings.Duration > 0 then
+        task.delay(Settings.Duration, function()
+            if Fling.Active and Fling.Session == session then
+                stopFling(true, "Durasi " .. Settings.Duration .. " detik habis.")
             end
-            setStatus(("DITEMUKAN %d HASIL"):format(#tbResults), C.SUCCESS)
-        else
-            setStatus("GAGAL: " .. tostring(results), C.ERROR)
+        end)
+    end
+
+    if not silent then
+        notify("Fling aktif ⚡",
+            target.DisplayName .. " (@" .. target.Name .. ")\nMode " .. Settings.Mode .. " • Power " .. Settings.Power,
+            "zap", 4)
+    end
+    updateInfo()
+    return true
+end
+
+local function flingAll()
+    local targets = {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LP and plr.Character and getRoot(plr.Character) then
+            table.insert(targets, plr)
+        end
+    end
+    if #targets == 0 then
+        notify("Tidak ada target", "Tidak ada player lain yang sudah spawn.", "x")
+        return
+    end
+    allSession += 1
+    local id = allSession
+    notify("Fling All dimulai", #targets .. " player • jeda " .. Settings.AllDelay .. "s per target.", "flame", 4)
+    task.spawn(function()
+        for _, plr in ipairs(targets) do
+            if id ~= allSession then return end
+            if plr.Parent == Players then
+                startFling(plr, true)
+                task.wait(Settings.AllDelay)
+            end
+        end
+        if id == allSession then
+            stopFling(false)
+            notify("Fling All selesai", "Semua target sudah dilempar. 😈", "check", 4)
         end
     end)
 end
 
-tbSearchBtn.MouseButton1Click:Connect(function() doSearch(true) end)
-
-tbQueryInput.FocusLost:Connect(function(enterPressed)
-    if enterPressed then doSearch(true) end
-end)
-
--- load more
-local tbMoreBtn = makeButton(tbScroll, "⬇  LOAD MORE", UDim2.new(1, -8, 0, 32), nil)
-tbMoreBtn.LayoutOrder = 5
-
-tbMoreBtn.MouseButton1Click:Connect(function()
-    if tbHasMore then
-        tbPage2 = tbPage2 + 1
-        doSearch(false)
+local function setSpectate(state)
+    if spectateConn then spectateConn:Disconnect(); spectateConn = nil end
+    local cam = workspace.CurrentCamera
+    if state and selectedPlayer and selectedPlayer.Parent == Players then
+        spectating = true
+        local function focus()
+            local h = selectedPlayer and getHum(selectedPlayer.Character)
+            if h and cam then cam.CameraSubject = h end
+        end
+        focus()
+        spectateConn = selectedPlayer.CharacterAdded:Connect(function()
+            task.wait(0.4)
+            if spectating then focus() end
+        end)
+        notify("Spectate aktif", "Kamera mengikuti " .. selectedPlayer.DisplayName, "eye", 2)
     else
-        setStatus("TIDAK ADA HASIL LEBIH BANYAK", C.TEXT2)
+        spectating = false
+        local h = getHum(LP.Character)
+        if h and cam then cam.CameraSubject = h end
     end
-end)
-
--- ============================================================
--- TOGGLE LOGIC
--- ============================================================
-
-local uiOpen = false
-
-local function openUI()
-    uiOpen = true
-    MainFrame.Visible = true
-    MainFrame.Size = UDim2.new(0, 520, 0, 0)
-    MainFrame.Position = UDim2.new(0.5, -260, 0.5, 0)
-    tween(MainFrame, {
-        Size = UDim2.new(0, 520, 0, 480),
-        Position = UDim2.new(0.5, -260, 0.5, -240)
-    }, 0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-    tween(ToggleGlow, {ImageTransparency = 0.6}, 0.2)
-    switchTab("RBXM")
 end
 
-local function closeUI()
-    uiOpen = false
-    tween(MainFrame, {
-        Size = UDim2.new(0, 520, 0, 0),
-        Position = UDim2.new(0.5, -260, 0.5, 0)
-    }, 0.18)
-    tween(ToggleGlow, {ImageTransparency = 0.85}, 0.2)
-    task.delay(0.2, function() MainFrame.Visible = false end)
+--============================ WINDOW ============================--
+Window = WindUI:CreateWindow({
+    Title = "Delta Fling",
+    Icon = "wind",
+    Author = "Elegant Edition • WindUI",
+    Folder = "DeltaFling",
+    Size = UDim2.fromOffset(560, 430),
+    Transparent = true,
+    Theme = "Midnight",
+    Resizable = true,
+    SideBarWidth = 165,
+    HasOutline = true,
+    HideSearchBar = true,
+    User = { Enabled = true, Anonymous = false, Callback = function() end },
+})
+
+pcall(function()
+    Window:EditOpenButton({
+        Title = "Δ Fling",
+        Icon = "wind",
+        CornerRadius = UDim.new(0, 14),
+        StrokeThickness = 2,
+        Color = ColorSequence.new(Color3.fromHex("#7C5CFF"), Color3.fromHex("#00E5FF")),
+        Draggable = true,
+    })
+end)
+pcall(function()
+    Window:Tag({ Title = "v1.0", Icon = "sparkles", Color = Color3.fromHex("#7C5CFF") })
+end)
+
+local playersTab = Window:Tab({ Title = "Players", Icon = "users" })
+local powerTab   = Window:Tab({ Title = "Power", Icon = "gauge" })
+local uiTab      = Window:Tab({ Title = "Interface", Icon = "palette" })
+
+--============================ TAB: PLAYERS ============================--
+section(playersTab, "Daftar Player")
+
+make(playersTab, "Paragraph", {
+    Title = "Pilih Target",
+    Desc = "Pilih player dari list, atur tenaga di tab Power, lalu tekan Fling. Tombol Δ melayang untuk buka/tutup UI.",
+    Image = "crosshair",
+    ImageSize = 20,
+})
+
+infoPara = make(playersTab, "Paragraph", {
+    Title = "Target: —",
+    Desc = "Belum ada target dipilih.",
+    Image = "target",
+    ImageSize = 20,
+})
+
+countPara = make(playersTab, "Paragraph", {
+    Title = "Server",
+    Desc = #Players:GetPlayers() .. " player online",
+    Image = "users",
+    ImageSize = 20,
+})
+
+make(playersTab, "Input", {
+    Title = "Cari Player",
+    Desc = "Filter list berdasarkan nama / username.",
+    Icon = "search",
+    Value = "",
+    Placeholder = "Ketik nama player...",
+    Callback = function(text)
+        searchText = text or ""
+        refreshDropdown()
+    end,
+})
+
+local initialNames = buildList()
+playerDropdown = make(playersTab, "Dropdown", {
+    Title = "List Player",
+    Desc = "Semua player di server (kecuali kamu).",
+    Icon = "list",
+    Values = initialNames,
+    Value = initialNames[1],
+    Multi = false,
+    Callback = function(v)
+        if type(v) == "table" then v = v[1] end
+        local plr = playerMap[v]
+        if plr then
+            selectedPlayer = plr
+            updateInfo()
+            notify("Target dipilih", plr.DisplayName .. " (@" .. plr.Name .. ")", "crosshair", 2)
+        end
+    end,
+})
+selectedPlayer = playerMap[initialNames[1]]
+
+make(playersTab, "Button", {
+    Title = "Refresh List",
+    Desc = "Muat ulang daftar player.",
+    Icon = "refresh-cw",
+    Callback = function()
+        refreshDropdown()
+        notify("List diperbarui", "Daftar player terbaru dimuat.", "refresh-cw", 2)
+    end,
+})
+
+section(playersTab, "Aksi")
+
+make(playersTab, "Button", {
+    Title = "⚡ Fling Target",
+    Desc = "Lemparkan player yang dipilih sesuai mode & power.",
+    Icon = "zap",
+    Callback = function()
+        if not selectedPlayer or selectedPlayer.Parent ~= Players then
+            notify("Belum ada target", "Pilih player dari list dulu.", "x")
+            return
+        end
+        startFling(selectedPlayer)
+    end,
+})
+
+make(playersTab, "Button", {
+    Title = "🔥 Fling All",
+    Desc = "Lemparkan semua player satu per satu.",
+    Icon = "flame",
+    Callback = flingAll,
+})
+
+make(playersTab, "Button", {
+    Title = "Stop Fling",
+    Desc = "Hentikan fling & Fling All, lepas semua force.",
+    Icon = "square",
+    Callback = function()
+        allSession += 1
+        if Fling.Active then
+            stopFling(true, "Dihentikan manual.")
+        else
+            notify("Tidak ada fling aktif", "Tekan Fling untuk mulai.", "info", 2)
+        end
+    end,
+})
+
+make(playersTab, "Button", {
+    Title = "Teleport ke Target",
+    Desc = "Pindah ke posisi target tanpa fling.",
+    Icon = "navigation",
+    Callback = function()
+        local tr = selectedPlayer and selectedPlayer.Character and getRoot(selectedPlayer.Character)
+        local r = LP.Character and getRoot(LP.Character)
+        if not (tr and r) then
+            notify("Gagal teleport", "Target / kamu belum spawn.", "x")
+            return
+        end
+        r.CFrame = tr.CFrame * CFrame.new(0, 3, 0)
+        notify("Teleport", "Ke " .. selectedPlayer.DisplayName, "navigation", 2)
+    end,
+})
+
+spectateToggle = make(playersTab, "Toggle", {
+    Title = "Spectate Target",
+    Desc = "Kamera mengikuti target. Matikan untuk balik ke kamu.",
+    Icon = "eye",
+    Value = false,
+    Callback = function(state)
+        if state and not (selectedPlayer and selectedPlayer.Parent == Players) then
+            notify("Pilih target dulu", "Spectate butuh target yang valid.", "x")
+            pcall(function() spectateToggle:SetValue(false) end)
+            return
+        end
+        setSpectate(state)
+    end,
+})
+
+--============================ TAB: POWER ============================--
+section(powerTab, "⚙️ Setting Power")
+
+powerSlider = make(powerTab, "Slider", {
+    Title = "Fling Power",
+    Desc = "Tenaga spin. 5000+ biasanya langsung menerbangkan target.",
+    Icon = "gauge",
+    Step = 100,
+    Value = { Min = 100, Max = 20000, Default = Settings.Power },
+    Callback = function(v)
+        Settings.Power = v
+        updateInfo()
+    end,
+})
+
+durationSlider = make(powerTab, "Slider", {
+    Title = "Durasi Fling (detik)",
+    Desc = "0 = fling terus sampai ditekan Stop.",
+    Icon = "timer",
+    Step = 1,
+    Value = { Min = 0, Max = 30, Default = Settings.Duration },
+    Callback = function(v)
+        Settings.Duration = v
+    end,
+})
+
+delaySlider = make(powerTab, "Slider", {
+    Title = "Jeda Fling All (detik)",
+    Desc = "Waktu per target saat Fling All.",
+    Icon = "hourglass",
+    Step = 1,
+    Value = { Min = 1, Max = 10, Default = Settings.AllDelay },
+    Callback = function(v)
+        Settings.AllDelay = v
+    end,
+})
+
+modeDropdown = make(powerTab, "Dropdown", {
+    Title = "Mode Fling",
+    Desc = "Follow = kejar & kunci target. Touch = spin di tempat, siapa pun yang nyentuh kena.",
+    Icon = "target",
+    Values = { "Follow — kejar & kunci target", "Touch — spin di tempat" },
+    Value = "Follow — kejar & kunci target",
+    Multi = false,
+    Callback = function(v)
+        if type(v) == "table" then v = v[1] end
+        Settings.Mode = (v and v:find("Touch")) and "Touch" or "Follow"
+        updateInfo()
+        notify("Mode diganti", Settings.Mode, "target", 2)
+    end,
+})
+
+section(powerTab, "🛡️ Proteksi & Perilaku")
+
+noclipToggle = make(powerTab, "Toggle", {
+    Title = "Noclip saat Fling",
+    Desc = "Tembus objek (root tetap solid biar target kena).",
+    Icon = "ghost",
+    Value = Settings.Noclip,
+    Callback = function(s)
+        Settings.Noclip = s
+        if Fling.Active then applyPhysics() end
+    end,
+})
+
+antiToggle = make(powerTab, "Toggle", {
+    Title = "Anti-Fling (proteksi diri)",
+    Desc = "Massless + kunci velocity biar kamu nggak ikut terlempar.",
+    Icon = "shield",
+    Value = Settings.AntiFling,
+    Callback = function(s)
+        Settings.AntiFling = s
+        if Fling.Active then applyPhysics() end
+    end,
+})
+
+returnToggle = make(powerTab, "Toggle", {
+    Title = "Auto Return",
+    Desc = "Balik ke posisi awal setelah fling berhenti.",
+    Icon = "undo-2",
+    Value = Settings.AutoReturn,
+    Callback = function(s)
+        Settings.AutoReturn = s
+    end,
+})
+
+notifToggle = make(powerTab, "Toggle", {
+    Title = "Notifikasi",
+    Desc = "Notifikasi WindUI untuk setiap aksi.",
+    Icon = "bell",
+    Value = Settings.Notify,
+    Callback = function(s)
+        Settings.Notify = s
+    end,
+})
+
+make(powerTab, "Button", {
+    Title = "Reset Setting",
+    Desc = "Kembalikan semua setting ke default.",
+    Icon = "rotate-ccw",
+    Callback = function()
+        Settings.Power = 5000; Settings.Duration = 0; Settings.AllDelay = 2
+        Settings.Mode = "Follow"; Settings.Noclip = true; Settings.AntiFling = true
+        Settings.AutoReturn = true; Settings.Notify = true
+        pcall(function() powerSlider:SetValue(5000) end)
+        pcall(function() durationSlider:SetValue(0) end)
+        pcall(function() delaySlider:SetValue(2) end)
+        pcall(function() modeDropdown:Select("Follow — kejar & kunci target") end)
+        pcall(function() noclipToggle:SetValue(true) end)
+        pcall(function() antiToggle:SetValue(true) end)
+        pcall(function() returnToggle:SetValue(true) end)
+        pcall(function() notifToggle:SetValue(true) end)
+        if Fling.Active then applyPhysics() end
+        updateInfo()
+        notify("Setting direset", "Semua kembali ke default.", "rotate-ccw", 2)
+    end,
+})
+
+--============================ TAB: INTERFACE ============================--
+section(uiTab, "🎨 Tampilan")
+
+make(uiTab, "Dropdown", {
+    Title = "Tema WindUI",
+    Desc = "Ganti tema secara live.",
+    Icon = "palette",
+    Values = { "Midnight", "Dark", "Light", "Indigo", "Violet", "Sky", "Aqua", "Emerald", "Amber", "Rose", "Red", "Crimson", "Plant", "Mocha", "CottonCandy", "MonokaiPro" },
+    Value = "Midnight",
+    Multi = false,
+    Callback = function(v)
+        if type(v) == "table" then v = v[1] end
+        local ok = pcall(function() WindUI:SetTheme(v) end)
+        if ok then
+            notify("Tema diganti", v, "palette", 2)
+        else
+            notify("Tema tidak tersedia", v, "x", 2)
+        end
+    end,
+})
+
+make(uiTab, "Toggle", {
+    Title = "Window Transparan",
+    Desc = "Efek kaca pada window.",
+    Icon = "monitor",
+    Value = true,
+    Callback = function(s)
+        pcall(function() Window:ToggleTransparency(s) end)
+    end,
+})
+
+section(uiTab, "🔘 Toggle UI")
+
+make(uiTab, "Dropdown", {
+    Title = "Keybind Toggle UI",
+    Desc = "Tekan tombol ini untuk buka/tutup UI (PC).",
+    Icon = "keyboard",
+    Values = { "RightControl", "LeftControl", "RightShift", "F", "G", "H", "K", "M", "P", "Insert", "Home", "End" },
+    Value = "RightControl",
+    Multi = false,
+    Callback = function(v)
+        if type(v) == "table" then v = v[1] end
+        local ok, kc = pcall(function() return Enum.KeyCode[v] end)
+        if ok and kc then
+            toggleKey = kc
+            notify("Keybind diubah", "Toggle UI: " .. v, "keyboard", 2)
+        end
+    end,
+})
+
+make(uiTab, "Button", {
+    Title = "Buka / Tutup UI",
+    Desc = "Sembunyikan atau tampilkan seluruh UI.",
+    Icon = "wind",
+    Callback = toggleUI,
+})
+
+make(uiTab, "Paragraph", {
+    Title = "Tombol Δ Fling",
+    Desc = "Tombol melayang bisa digeser — tap untuk buka/tutup window. Cocok buat Delta mobile yang nggak punya keyboard.",
+    Image = "info",
+    ImageSize = 20,
+})
+
+section(uiTab, "Lainnya")
+
+make(uiTab, "Button", {
+    Title = "Stop & Destroy UI",
+    Desc = "Hentikan fling, putus semua koneksi, hapus UI.",
+    Icon = "trash-2",
+    Callback = function()
+        notify("Delta Fling ditutup", "Execute ulang script untuk membuka lagi.", "power", 3)
+        task.delay(0.35, function() if cleanup then cleanup() end end)
+    end,
+})
+
+make(uiTab, "Paragraph", {
+    Title = "Delta Fling v1.0",
+    Desc = "UI: WindUI by Footagesus • Dibuat untuk Delta executor.",
+    Image = "sparkles",
+    ImageSize = 20,
+})
+
+--============================ EVENTS ============================--
+table.insert(connections, UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == toggleKey then
+        toggleUI()
+    end
+end))
+
+table.insert(connections, Players.PlayerAdded:Connect(function(plr)
+    refreshDropdown()
+    notify("Player masuk", plr.DisplayName .. " (@" .. plr.Name .. ")", "user-plus", 2)
+end))
+
+table.insert(connections, Players.PlayerRemoving:Connect(function(plr)
+    if plr == selectedPlayer then
+        selectedPlayer = nil
+        if spectating then
+            setSpectate(false)
+            pcall(function() spectateToggle:SetValue(false) end)
+        end
+    end
+    refreshDropdown()
+end))
+
+table.insert(connections, LP.CharacterAdded:Connect(function()
+    if Fling.Active then
+        stopFling(true, "Kamu respawn — fling dihentikan.")
+    end
+end))
+
+--============================ CLEANUP & INIT ============================--
+cleanup = function()
+    allSession += 1
+    pcall(function() stopFling(false) end)
+    pcall(function() setSpectate(false) end)
+    for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+    connections = {}
+    if spectateConn then pcall(function() spectateConn:Disconnect() end); spectateConn = nil end
+    local ok = pcall(function() Window:Destroy() end)
+    if not ok then
+        local gui = findWindGui()
+        if gui then pcall(function() gui:Destroy() end) end
+    end
+    G.__DeltaFling = nil
 end
+G.__DeltaFling = { Cleanup = cleanup }
 
-ToggleBtn.MouseButton1Click:Connect(function()
-    if uiOpen then closeUI() else openUI() end
-end)
-
-CloseBtn.MouseButton1Click:Connect(closeUI)
-
--- efek hover toggle
-ToggleBtn.MouseEnter:Connect(function()
-    tween(ToggleBtn, {BackgroundColor3 = C.BG3}, 0.12)
-    tween(ToggleGlow, {ImageTransparency = 0.7}, 0.12)
-end)
-ToggleBtn.MouseLeave:Connect(function()
-    tween(ToggleBtn, {BackgroundColor3 = C.BG2}, 0.12)
-    tween(ToggleGlow, {ImageTransparency = uiOpen and 0.6 or 0.85}, 0.12)
-end)
-
--- ============================================================
--- INIT
--- ============================================================
-
-switchTab("RBXM")
-setStatus("READY — MCHLERN ENGINE STUDIO", C.SUCCESS)
+pcall(function() Window:SelectTab(1) end)
+updateInfo()
+notify("Delta Fling siap ⚡",
+    "Pilih target di tab Players • atur tenaga di tab Power.\nToggle UI: tombol Δ melayang / " .. toggleKey.Name,
+    "wind", 5)
