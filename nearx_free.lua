@@ -1,169 +1,202 @@
--- ==================== LOAD WINDUI ====================
-local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/WindUI/WindUI/main/Loader"))()
-local library = WindUI
+-- ==================== HAPUS UI LAMA (KALAU ADA) ====================
+local oldUI = game.CoreGui:FindFirstChild("DeltaMapSaver")
+if oldUI then oldUI:Destroy() end
 
--- ==================== INISIALISASI UI ====================
-local window = library:CreateWindow({
-    Title = "Delta Map Saver Pro",
-    SubTitle = "Real-time Copy to rbxl/rbxlx",
-    Icon = "save",
-    Size = UDim2.fromOffset(520, 420),
-    Theme = "Default",
-    Scale = true
-})
+-- ==================== BUAT UI MANUAL (TANPA WINDUI) ====================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "DeltaMapSaver"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = game.CoreGui
 
-local mainTab = window:CreateTab({ Title = "Map Copier", Icon = "map" })
-local settingsTab = window:CreateTab({ Title = "Settings", Icon = "settings" })
+-- Main Frame
+local mainFrame = Instance.new("Frame")
+mainFrame.Name = "MainFrame"
+mainFrame.Size = UDim2.new(0, 400, 0, 300)
+mainFrame.Position = UDim2.new(0.5, -200, 0.5, -150)
+mainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+mainFrame.BorderSizePixel = 0
+mainFrame.Active = true
+mainFrame.Draggable = true
+mainFrame.Parent = ScreenGui
 
--- ==================== VARIABLES ====================
-local isUIVisible = true
-local toggleKey = Enum.KeyCode.RightShift
-local mapNameInput = ""
-local statusLabel = nil
-local progressLabel = nil
+-- Title Bar
+local titleBar = Instance.new("Frame")
+titleBar.Size = UDim2.new(1, 0, 0, 40)
+titleBar.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+titleBar.BorderSizePixel = 0
+titleBar.Parent = mainFrame
 
--- ==================== LOGIC & ENGINE ====================
-local HttpService = game:GetService("HttpService")
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(1, -60, 1, 0)
+titleLabel.Position = UDim2.new(0, 10, 0, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.Text = "Delta Map Saver"
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.TextSize = 16
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Parent = titleBar
+
+-- Close Button
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 30, 0, 30)
+closeBtn.Position = UDim2.new(1, -35, 0, 5)
+closeBtn.BackgroundColor3 = Color3.fromRGB(255, 50, 50)
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+closeBtn.TextSize = 14
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.Parent = titleBar
+
+closeBtn.MouseButton1Click:Connect(function()
+    ScreenGui.Enabled = not ScreenGui.Enabled
+end)
+
+-- Input Field
+local inputFrame = Instance.new("Frame")
+inputFrame.Size = UDim2.new(1, -40, 0, 40)
+inputFrame.Position = UDim2.new(0, 20, 0, 60)
+inputFrame.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+inputFrame.BorderSizePixel = 0
+inputFrame.Parent = mainFrame
+
+local inputBox = Instance.new("TextBox")
+inputBox.Size = UDim2.new(1, -20, 1, -10)
+inputBox.Position = UDim2.new(0, 10, 0, 5)
+inputBox.BackgroundTransparency = 1
+inputBox.PlaceholderText = "Nama map (kosongkan = PlaceID)"
+inputBox.Text = ""
+inputBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+inputBox.TextSize = 14
+inputBox.Font = Enum.Font.Gotham
+inputBox.Parent = inputFrame
+
+-- Status Label
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -40, 0, 30)
+statusLabel.Position = UDim2.new(0, 20, 0, 120)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Status: Ready"
+statusLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+statusLabel.TextSize = 13
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Parent = mainFrame
+
+-- Progress Bar Background
+local progressBg = Instance.new("Frame")
+progressBg.Size = UDim2.new(1, -40, 0, 20)
+progressBg.Position = UDim2.new(0, 20, 0, 160)
+progressBg.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+progressBg.BorderSizePixel = 0
+progressBg.Parent = mainFrame
+
+-- Progress Bar Fill
+local progressFill = Instance.new("Frame")
+progressFill.Size = UDim2.new(0, 0, 1, 0)
+progressFill.BackgroundColor3 = Color3.fromRGB(0, 200, 100)
+progressFill.BorderSizePixel = 0
+progressFill.Parent = progressBg
+
+-- Progress Text
+local progressText = Instance.new("TextLabel")
+progressText.Size = UDim2.new(1, 0, 1, 0)
+progressText.BackgroundTransparency = 1
+progressText.Text = "0%"
+progressText.TextColor3 = Color3.fromRGB(255, 255, 255)
+progressText.TextSize = 12
+progressText.Font = Enum.Font.GothamBold
+progressText.Parent = progressBg
+
+-- Start Button
+local startBtn = Instance.new("TextButton")
+startBtn.Size = UDim2.new(1, -40, 0, 45)
+startBtn.Position = UDim2.new(0, 20, 0, 200)
+startBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+startBtn.Text = "START COPY MAP"
+startBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+startBtn.TextSize = 16
+startBtn.Font = Enum.Font.GothamBold
+startBtn.Parent = mainFrame
+
+-- Toggle Keybind Label
+local toggleLabel = Instance.new("TextLabel")
+toggleLabel.Size = UDim2.new(1, -40, 0, 25)
+toggleLabel.Position = UDim2.new(0, 20, 0, 260)
+toggleLabel.BackgroundTransparency = 1
+toggleLabel.Text = "Press RightShift to toggle UI"
+toggleLabel.TextColor3 = Color3.fromRGB(150, 150, 150)
+toggleLabel.TextSize = 11
+toggleLabel.Font = Enum.Font.Gotham
+toggleLabel.Parent = mainFrame
+
+-- ==================== LOGIC SAVE MAP ====================
 local UserInputService = game:GetService("UserInputService")
 
--- Fungsi buat update progress di UI
-local function updateProgress(percent, statusText)
-    if progressLabel then
-        -- Bikin visual progress bar pakai teks
-        local filled = math.floor(percent / 5)
-        local empty = 20 - filled
-        local bar = string.rep("█", filled) .. string.rep("░", empty)
-        progressLabel:SetText(string.format("[%s] %d%% - %s", bar, percent, statusText))
-    end
+local function updateProgress(percent, text)
+    progressFill.Size = UDim2.new(percent / 100, 0, 1, 0)
+    progressText.Text = math.floor(percent) .. "%"
+    statusLabel.Text = "Status: " .. text
 end
 
-local function saveMapToRbxlx()
-    -- 1. Cek dan bikin folder
+local function saveMap()
+    local mapName = inputBox.Text
+    local fileName = (mapName ~= "" and mapName or "Map_" .. game.PlaceId) .. ".rbxlx"
+    
+    -- Create folder
     if not isfolder("Delta Workspace") then
         makefolder("Delta Workspace")
     end
-
-    local finalName = (mapNameInput ~= "" and mapNameInput or "Map_" .. game.PlaceId)
-    local filePath = "Delta Workspace/" .. finalName .. ".rbxlx"
-
-    -- 2. Scanning Phase (Real-time)
-    updateProgress(0, "Scanning Workspace...")
+    
+    local filePath = "Delta Workspace/" .. fileName
+    
+    updateProgress(10, "Scanning workspace...")
     task.wait(0.5)
     
-    local totalParts = 0
-    for _, obj in ipairs(game.Workspace:GetDescendants()) do
-        if obj:IsA("BasePart") or obj:IsA("MeshPart") or obj:IsA("UnionOperation") then
-            totalParts = totalParts + 1
-        end
-    end
-    
-    updateProgress(15, "Found " .. totalParts .. " parts. Initializing Engine...")
-    task.wait(1)
-
-    -- 3. Saving Phase
-    updateProgress(25, "Starting SaveInstance (Don't close game!)...")
+    updateProgress(25, "Starting saveinstance...")
+    task.wait(0.5)
     
     local success, err = pcall(function()
-        -- Coba pakai native saveinstance dulu (kalau executor support)
-        if saveinstance then
-            saveinstance({
-                path = filePath,
-                mode = "game" -- Mode game lebih ringan dan fokus ke Workspace
-            })
-        else
-            -- Fallback ke External Loadstring (Workaround Byfron)
-            local SaveInstance = loadstring(game:HttpGet("https://raw.githubusercontent.com/RobloxExploit/SaveInstance/main/main.lua"))()
-            SaveInstance(filePath, "game")
-        end
+        saveinstance({
+            path = filePath,
+            mode = "game"
+        })
     end)
-
-    -- 4. Finalize
+    
     if success then
         updateProgress(100, "SUCCESS! Saved to: " .. filePath)
-        library:Notify({
-            Title = "Copy Selesai!",
-            Content = "Map berhasil disave!\nLokasi: " .. filePath .. "\n\nBuka file .rbxlx ini pakai Roblox Studio, lalu Save As .rbxl",
-            Duration = 10,
-            Icon = "check"
-        })
+        task.wait(2)
+        
+        -- Reset
+        updateProgress(0, "Ready")
+        
+        -- Show notification
+        local notif = Instance.new("Message")
+        notif.Text = "Map saved to: " .. filePath
+        notif.Parent = workspace
+        game.Debris:AddItem(notif, 5)
     else
-        updateProgress(0, "FAILED! Error: " .. tostring(err))
-        library:Notify({
-            Title = "Save Failed!",
-            Content = "Gagal save map. Error: " .. tostring(err) .. "\nKemungkinan RAM penuh atau executor gak support.",
-            Duration = 8,
-            Icon = "error"
-        })
+        updateProgress(0, "FAILED: " .. tostring(err))
     end
 end
 
--- ==================== UI ELEMENTS ====================
+startBtn.MouseButton1Click:Connect(function()
+    startBtn.Text = "SAVING..."
+    startBtn.BackgroundColor3 = Color3.fromRGB(100, 100, 100)
+    
+    task.spawn(function()
+        saveMap()
+        startBtn.Text = "START COPY MAP"
+        startBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+    end)
+end)
 
--- Main Tab
-local copySection = mainTab:CreateSection({Title = "Copy & Save Map", Icon = "download"})
-
-copySection:CreateInput({
-    Title = "Nama File Map (Kosongkan = Pakai PlaceID)",
-    Placeholder = "Contoh: Lobby, Base, dll",
-    Default = "",
-    Callback = function(value)
-        mapNameInput = value
-    end
-})
-
--- Label buat Status & Progress Bar Visual
-statusLabel = copySection:CreateLabel({
-    Title = "Status: Idle. Klik tombol di bawah untuk mulai."
-})
-
-progressLabel = copySection:CreateLabel({
-    Title = "[░░░░░░░░░░░░░░░░░░░░] 0% - Waiting..."
-})
-
-copySection:CreateButton({
-    Title = "START COPY MAP (rbxlx)",
-    Icon = "play",
-    Callback = function()
-        -- Jalanin di Coroutine biar UI gak langsung nge-freeze total
-        task.spawn(function()
-            saveMapToRbxlx()
-        end)
-    end
-})
-
--- Settings Tab
-local uiSection = settingsTab:CreateSection({Title = "UI & Keybind Settings", Icon = "settings"})
-
-uiSection:CreateKeybind({
-    Title = "Toggle UI Keybind",
-    Default = toggleKey,
-    Callback = function(key)
-        toggleKey = key
-    end
-})
-
-uiSection:CreateToggle({
-    Title = "Show / Hide UI",
-    Default = true,
-    Callback = function(value)
-        isUIVisible = value
-        window:Toggle(value)
-    end
-})
-
--- ==================== KEYBIND LISTENER ====================
+-- Toggle UI with RightShift
 UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
-    if input.KeyCode == toggleKey then
-        isUIVisible = not isUIVisible
-        window:Toggle(isUIVisible)
+    if input.KeyCode == Enum.KeyCode.RightShift then
+        ScreenGui.Enabled = not ScreenGui.Enabled
     end
 end)
 
--- Notifikasi Awal
-library:Notify({
-    Title = "Delta Map Saver Loaded",
-    Content = "Tekan RightShift untuk buka/tutup UI.\nHasil save berformat .rbxlx (Buka di Studio -> Save As .rbxl).",
-    Duration = 6,
-    Icon = "info"
-})
+print("[Delta Map Saver] UI Loaded! Press RightShift to toggle.")
